@@ -39,7 +39,18 @@ TABLES_FOR_FIRST_VERSION = [
 # Must be changed any time the SQL structure is changed
 TABLES_FOR_CURRENT_VERSION = sorted(
     [
-        *TABLES_FOR_FIRST_VERSION,
+        "communes",
+        "contextes_projets",
+        "liste_contextes",
+        "metadata",
+        "nomenclature_destinations",
+        "nomenclature_pollution",
+        "nomenclature_revetements",
+        "nomenclature_type_projet",
+        "nomenclature_usages_surface",
+        "projets",
+        "surfaces_projet",
+        "variantes",
         "bassins_versants",
         "fleches_ecoulement",
         "lignes_ecoulement",
@@ -49,6 +60,12 @@ TABLES_FOR_CURRENT_VERSION = sorted(
         "hydro_grille",
         "hydro_noeuds",
         "hydro_troncons",
+        "bassins_apport",
+        "secteurs_hydrologiques",
+        "surfaces_actives",
+        "nomenclature_hypotheses_permeabilite",
+        "nomenclature_montana",
+        "resultats_pluie_surface_stockage",
     ]
 )
 

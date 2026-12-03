@@ -47,6 +47,21 @@ INSERT INTO desimper.nomenclature_destinations (id, code, libelle) VALUES (7, 'A
 
 
 --
+-- Data for Name: nomenclature_hypotheses_permeabilite; Type: TABLE DATA; Schema: desimper; Owner: -
+--
+
+INSERT INTO desimper.nomenclature_hypotheses_permeabilite (id, code, libelle, permeabilite) VALUES (1, 'HF', 'Hypothèse favorable', 0.00001);
+INSERT INTO desimper.nomenclature_hypotheses_permeabilite (id, code, libelle, permeabilite) VALUES (2, 'HM', 'Hypothèse moyenne', 0.000001);
+INSERT INTO desimper.nomenclature_hypotheses_permeabilite (id, code, libelle, permeabilite) VALUES (3, 'HD', 'Hypothèse défavorable', 0.0000003);
+
+
+--
+-- Data for Name: nomenclature_montana; Type: TABLE DATA; Schema: desimper; Owner: -
+--
+
+
+
+--
 -- Data for Name: nomenclature_pollution; Type: TABLE DATA; Schema: desimper; Owner: -
 --
 
@@ -59,19 +74,19 @@ INSERT INTO desimper.nomenclature_pollution (id, code, libelle) VALUES (3, 'AUT'
 -- Data for Name: nomenclature_revetements; Type: TABLE DATA; Schema: desimper; Owner: -
 --
 
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (1, 'PDR', 'Pavés drainants', true);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (2, 'RDR', 'Revêtement drainant', true);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (3, 'EV', 'Espaces verts', true);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (4, 'SS', 'Sol souple', true);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (5, 'SR', 'Stabilisé renforcé', true);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (6, 'GR', 'Graviers', true);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (7, 'DA', 'Dalles alvéolaires', true);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (8, 'ASP', 'Autre surface perméable', true);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (9, 'EN', 'Enrobé', false);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (10, 'PND', 'Pavés non drainants', false);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (11, 'SRC', 'Stabilisé renforcé compacté', false);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (12, 'TOI', 'Toiture', false);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable) VALUES (13, 'ASI', 'Autre surface imperméable', false);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (1, 'PDR', 'Pavés drainants', true, 0.3);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (2, 'RDR', 'Revêtement drainant', true, 0.3);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (3, 'EV', 'Espaces verts', true, 0.2);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (4, 'SS', 'Sol souple', true, 0.3);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (5, 'SR', 'Stabilisé renforcé', true, 0.3);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (6, 'GR', 'Graviers', true, 0.2);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (7, 'DA', 'Dalles alvéolaires', true, 0.3);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (8, 'ASP', 'Autre surface perméable', true, NULL);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (9, 'EN', 'Enrobé', false, 1);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (10, 'PND', 'Pavés non drainants', false, 1);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (11, 'SRC', 'Stabilisé renforcé compacté', false, 1);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (12, 'TOI', 'Toiture', false, 1);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (13, 'ASI', 'Autre surface imperméable', false, NULL);
 
 
 --
@@ -99,6 +114,20 @@ INSERT INTO desimper.nomenclature_usages_surface (id, code, libelle) VALUES (6, 
 --
 
 SELECT pg_catalog.setval('desimper.nomenclature_destinations_id_seq', 7, true);
+
+
+--
+-- Name: nomenclature_hypotheses_permeabilite_id_seq; Type: SEQUENCE SET; Schema: desimper; Owner: -
+--
+
+SELECT pg_catalog.setval('desimper.nomenclature_hypotheses_permeabilite_id_seq', 3, true);
+
+
+--
+-- Name: nomenclature_montana_id_seq; Type: SEQUENCE SET; Schema: desimper; Owner: -
+--
+
+SELECT pg_catalog.setval('desimper.nomenclature_montana_id_seq', 1, false);
 
 
 --

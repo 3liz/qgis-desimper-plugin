@@ -40,7 +40,7 @@ BEGIN
         NEW.modifie_le = now()::timestamp(0) without time zone;
     END IF;
 
-    -- GEOM / COMMUNE PRINCIPALE / SURFACE
+    -- GEOM / COMMUNE PRINCIPALE / SURFACE / SECTEUR HYDROLOGIQUE
     IF newjsonb ? 'geom' THEN
         -- Do not modify the geometry if geom field has not been changed
         IF TG_OP = 'INSERT' OR NOT (
@@ -60,6 +60,20 @@ BEGIN
                 ORDER BY ST_Area(
                     ST_CollectionExtract(
                         ST_Intersection(ST_MakeValid(c.geom), ST_MakeValid(NEW.geom)),
+                        3
+                    )
+                ) DESC
+                LIMIT 1;
+            END IF;
+
+            -- Set hydrological sector
+            IF newjsonb ? 'fk_id_secteur_hydrologique' THEN
+                SELECT s.id INTO NEW.fk_id_secteur_hydrologique
+                FROM desimper.secteurs_hydrologiques AS s
+                WHERE ST_Intersects(s.geom, NEW.geom)
+                ORDER BY ST_Area(
+                    ST_CollectionExtract(
+                        ST_Intersection(ST_MakeValid(s.geom), ST_MakeValid(NEW.geom)),
                         3
                     )
                 ) DESC
@@ -87,7 +101,7 @@ $$;
 
 
 -- FUNCTION aa_before_insert_or_update()
-COMMENT ON FUNCTION desimper.aa_before_insert_or_update() IS 'Met automatiquement à jour les champs suivants : cree_le, modifie_le, geom, commune_principale, surface_m';
+COMMENT ON FUNCTION desimper.aa_before_insert_or_update() IS 'Met automatiquement à jour les champs suivants : cree_le, modifie_le, geom, commune_principale, fk_id_secteur_hydrologique, surface_m';
 
 
 -- calculer_bassin_versant(integer)
@@ -213,6 +227,186 @@ Paramètres : taille des mailles des flèches (m), espacement des départs des l
 Renvoie le nombre de flèches et de lignes enregistrées.';
 
 
+-- compute_storage_height(integer)
+CREATE FUNCTION desimper.compute_storage_height(id_surface_stockage integer) RETURNS json
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    id_variante_stockage integer;
+    id_secteur integer;
+    permeabilite_m_s numeric;
+    surface_stockage numeric;
+    surface_active numeric;
+    nb_surfaces_sans_coef integer;
+    coeff_concentration numeric;
+    permeabilite_mm_h numeric;
+    periode record;
+    plage record;
+    t_debut integer;
+    t_fin integer;
+    hauteur numeric;
+    hauteur_precedente numeric;
+    hauteur_max numeric;
+    duree_pic integer;
+    nb_periodes integer := 0;
+BEGIN
+
+    -- Get the variant, the hydrological sector, the permeability and the storage surface area
+    SELECT stockage.fk_id_variante, p.fk_id_secteur_hydrologique, v.permeabilite, stockage.surface_m
+    INTO id_variante_stockage, id_secteur, permeabilite_m_s, surface_stockage
+    FROM desimper.surfaces_projet AS stockage
+    JOIN desimper.variantes AS v ON v.id = stockage.fk_id_variante
+    JOIN desimper.projets AS p ON p.id = v.fk_id_projet
+    WHERE stockage.id = id_surface_stockage;
+
+    -- Check the input data
+    IF id_variante_stockage IS NULL THEN
+        RETURN json_build_object(
+            'status', 'error',
+            'message', 'La surface de stockage passée en paramètre n''existe pas'
+        );
+    END IF;
+
+    -- Remove the previous results of the storage surface (also when the computation fails below,
+    -- so that no outdated result is kept)
+    DELETE FROM desimper.resultats_pluie_surface_stockage AS r
+    WHERE r.fk_id_surface_stockage = id_surface_stockage;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM desimper.bassins_apport AS ba WHERE ba.fk_id_surface = id_surface_stockage
+    ) THEN
+        RETURN json_build_object(
+            'status', 'error',
+            'message', 'La surface de stockage n''a pas de bassin d''apport'
+        );
+    END IF;
+    IF id_secteur IS NULL THEN
+        RETURN json_build_object(
+            'status', 'error',
+            'message', 'Le projet n''a pas de secteur hydrologique'
+        );
+    END IF;
+    IF permeabilite_m_s IS NULL THEN
+        RETURN json_build_object(
+            'status', 'error',
+            'message', 'La variante n''a pas de perméabilité'
+        );
+    END IF;
+    IF COALESCE(surface_stockage, 0) <= 0 THEN
+        RETURN json_build_object(
+            'status', 'error',
+            'message', 'La surface de stockage est nulle'
+        );
+    END IF;
+
+    -- Active surface A = sum of (surface x runoff coefficient) of the active surfaces
+    -- of all the "bassins_apport" of the storage surface
+    SELECT
+        SUM(sa.surface_m * nr.coef_ruissellement),
+        COUNT(*) FILTER (WHERE nr.coef_ruissellement IS NULL)
+    INTO surface_active, nb_surfaces_sans_coef
+    FROM desimper.surfaces_actives AS sa
+    JOIN desimper.bassins_apport AS ba ON ba.id = sa.fk_id_bassin_apport
+    JOIN desimper.surfaces_projet AS sp ON sp.id = sa.fk_id_surface
+    JOIN desimper.nomenclature_revetements AS nr ON nr.code = sp.fk_revetements
+    WHERE ba.fk_id_surface = id_surface_stockage;
+
+    IF nb_surfaces_sans_coef > 0 THEN
+        RETURN json_build_object(
+            'status', 'error',
+            'message', format('%s surface(s) active(s) sans coefficient de ruissellement', nb_surfaces_sans_coef)
+        );
+    END IF;
+    IF surface_active IS NULL THEN
+        RETURN json_build_object(
+            'status', 'error',
+            'message', 'Les bassins d''apport de la surface de stockage n''ont pas de surface active'
+        );
+    END IF;
+
+    -- Concentration coefficient Cc = A / Sp, and permeability converted from m/s to mm/h
+    coeff_concentration = surface_active / surface_stockage;
+    permeabilite_mm_h = permeabilite_m_s * 1000 * 3600;
+
+    -- Loop through the return periods available for the hydrological sector
+    FOR periode IN
+        SELECT DISTINCT nm.periode_retour
+        FROM desimper.nomenclature_montana AS nm
+        WHERE nm.fk_id_secteur_hydrologique = id_secteur
+        ORDER BY nm.periode_retour
+    LOOP
+        hauteur_max = NULL;
+        duree_pic = NULL;
+        t_debut = 1;
+
+        -- Loop through the rain duration ranges of the return period, from the shortest to the
+        -- longest. A range is used from the end of the previous one up to fin_duree_pluie:
+        -- the first range starts at 1 minute, and the last one is extended up to 2880 minutes
+        FOR plage IN
+            SELECT
+                nm.a,
+                nm.b,
+                CASE
+                    WHEN LEAD(nm.debut_duree_pluie) OVER (ORDER BY nm.debut_duree_pluie) IS NULL THEN 2880
+                    ELSE LEAST(nm.fin_duree_pluie, 2880)
+                END AS t_fin
+            FROM desimper.nomenclature_montana AS nm
+            WHERE nm.fk_id_secteur_hydrologique = id_secteur
+            AND nm.periode_retour = periode.periode_retour
+            ORDER BY nm.debut_duree_pluie
+        LOOP
+            t_fin = plage.t_fin;
+            hauteur_precedente = NULL;
+            FOR t IN t_debut..t_fin LOOP
+                hauteur = plage.a * power(t, 1 - plage.b) * coeff_concentration
+                    - permeabilite_mm_h * t / 60;
+
+                -- H decreases: the maximum of this range is reached
+                EXIT WHEN hauteur < hauteur_precedente;
+
+                IF hauteur_max IS NULL OR hauteur > hauteur_max THEN
+                    hauteur_max = hauteur;
+                    duree_pic = t;
+                END IF;
+                hauteur_precedente = hauteur;
+            END LOOP;
+
+            t_debut = t_fin + 1;
+        END LOOP;
+
+        -- Store the maximum height to store of the return period and the duration to reach it
+        IF hauteur_max IS NOT NULL THEN
+            INSERT INTO desimper.resultats_pluie_surface_stockage
+                (fk_id_surface_stockage, periode_retour, hauteur_a_stocker, temps_pic)
+            VALUES
+                (id_surface_stockage, periode.periode_retour, round(hauteur_max, 2), duree_pic);
+            nb_periodes = nb_periodes + 1;
+        END IF;
+    END LOOP;
+
+    -- Refresh the statistics of the table after the DELETE and the INSERT
+    ANALYZE desimper.resultats_pluie_surface_stockage;
+
+    IF nb_periodes = 0 THEN
+        RETURN json_build_object(
+            'status', 'error',
+            'message', 'Aucun coefficient de Montana exploitable pour le secteur hydrologique du projet'
+        );
+    END IF;
+
+    RETURN json_build_object(
+        'status', 'success',
+        'message', 'ok'
+    );
+
+END;
+$$;
+
+
+-- FUNCTION compute_storage_height(id_surface_stockage integer)
+COMMENT ON FUNCTION desimper.compute_storage_height(id_surface_stockage integer) IS 'Calcule par la méthode des pluies, pour chaque période de retour du secteur hydrologique du projet, la hauteur maximale à stocker (mm) sur une surface de stockage, à partir des surfaces actives de tous ses bassins d''apport, et la durée de pluie (min) pour l''atteindre, et les enregistre dans la table resultats_pluie_surface_stockage';
+
+
 -- creer_bassin_versant_corrige(integer)
 CREATE FUNCTION desimper.creer_bassin_versant_corrige(id_projet integer) RETURNS integer
     LANGUAGE plpgsql
@@ -335,6 +529,78 @@ $_$;
 
 -- FUNCTION fill_contextes_projets(id_projet integer)
 COMMENT ON FUNCTION desimper.fill_contextes_projets(id_projet integer) IS 'Ajoute à la table contextes_projets les contextes qui intersectent le projet';
+
+
+-- fill_surfaces_actives(integer)
+CREATE FUNCTION desimper.fill_surfaces_actives(id_bassin_apport integer) RETURNS json
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    id_variante_bassin integer;
+    nb_rows integer;
+BEGIN
+
+    -- Get the variant of the "bassin_apport", through its storage surface
+    SELECT stockage.fk_id_variante INTO id_variante_bassin
+    FROM desimper.bassins_apport AS ba
+    JOIN desimper.surfaces_projet AS stockage ON stockage.id = ba.fk_id_surface
+    WHERE ba.id = id_bassin_apport;
+
+    -- Check if the "bassin_apport" exists
+    IF id_variante_bassin IS NULL THEN
+        RETURN json_build_object(
+            'status', 'error',
+            'message', 'Le bassin d''apport passé en paramètre n''existe pas'
+        );
+    END IF;
+
+    -- Remove the previous active surfaces of the "bassin_apport"
+    DELETE FROM desimper.surfaces_actives AS sa
+    WHERE sa.fk_id_bassin_apport = id_bassin_apport;
+
+    -- Cut every surface of the variant by the "bassin_apport"
+    INSERT INTO desimper.surfaces_actives
+        (fk_id_bassin_apport, fk_id_surface, geom, surface_m)
+    SELECT
+        id_bassin_apport,
+        inter.id_surface,
+        inter.geom,
+        ST_Area(inter.geom)
+    FROM (
+        SELECT
+            sp.id AS id_surface,
+            ST_Multi(ST_CollectionExtract(
+                ST_Intersection(ST_MakeValid(sp.geom), ST_MakeValid(ba.geom)), 3
+            )) AS geom
+        FROM desimper.bassins_apport AS ba
+        -- Surfaces of the same variant intersecting the "bassin_apport"
+        JOIN desimper.surfaces_projet AS sp
+            ON sp.fk_id_variante = id_variante_bassin
+            AND ST_Intersects(sp.geom, ba.geom)
+        WHERE ba.id = id_bassin_apport
+    ) AS inter
+    -- Ignore surfaces only touching the "bassin_apport" (empty or lines/points)
+    WHERE NOT ST_IsEmpty(inter.geom)
+    AND ST_Area(inter.geom) > 0;
+
+    GET DIAGNOSTICS nb_rows = ROW_COUNT;
+
+    -- Refresh the statistics of the table after the DELETE and the INSERT
+    -- (after GET DIAGNOSTICS, which reads the row count of the last command)
+    ANALYZE desimper.surfaces_actives;
+
+    RETURN json_build_object(
+        'status', 'success',
+        'message', 'ok',
+        'rows_inserted', nb_rows
+    );
+
+END;
+$$;
+
+
+-- FUNCTION fill_surfaces_actives(id_bassin_apport integer)
+COMMENT ON FUNCTION desimper.fill_surfaces_actives(id_bassin_apport integer) IS 'Fonction pour (re)calculer les surfaces actives d''un bassin d''apport : les surfaces de la variante du bassin d''apport sont découpées par ce bassin d''apport';
 
 
 -- hydro_bassin_point(geometry, double precision)
@@ -1199,6 +1465,118 @@ COMMENT ON FUNCTION desimper.trg_after_projet_insert_or_update() IS 'Fonction tr
 Appelle desimper.fill_contextes_projets() avec l''identifiant du projet.
 Supprime le bassin versant automatique du projet (le bassin versant corrigé est conservé), ainsi que ses flèches et lignes d''écoulement.
 Ne fait rien si la géométrie du projet n''a pas changé.';
+
+
+-- trg_after_refresh_bassins_apport()
+CREATE FUNCTION desimper.trg_after_refresh_bassins_apport() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    -- "bassins_apport" whose active surfaces must be recomputed
+    bassins integer[] := '{}';
+    -- Storage surfaces whose height to store must be recomputed
+    stockages integer[] := '{}';
+    id_bassin integer;
+    id_stockage integer;
+BEGIN
+
+    IF TG_TABLE_NAME = 'bassins_apport' THEN
+        IF TG_OP = 'INSERT' THEN
+            bassins = ARRAY[NEW.id];
+        ELSIF TG_OP = 'UPDATE' THEN
+            IF NOT ST_Equals(NEW.geom, OLD.geom) OR NEW.fk_id_surface <> OLD.fk_id_surface THEN
+                bassins = ARRAY[NEW.id];
+                -- The previous storage surface loses this "bassin_apport"
+                stockages = ARRAY[OLD.fk_id_surface];
+            END IF;
+        ELSE
+            -- DELETE: recompute the storage surface with its remaining "bassins_apport"
+            stockages = ARRAY[OLD.fk_id_surface];
+        END IF;
+
+    ELSIF TG_TABLE_NAME = 'surfaces_projet' THEN
+        -- Do nothing if neither the geometry, the variant nor the pavement has changed
+        IF TG_OP = 'UPDATE'
+            AND ST_Equals(NEW.geom, OLD.geom)
+            AND NEW.fk_id_variante = OLD.fk_id_variante
+            AND NEW.fk_revetements = OLD.fk_revetements
+        THEN
+            RETURN NULL;
+        END IF;
+
+        IF TG_OP IN ('INSERT', 'UPDATE') THEN
+            -- "bassins_apport" intersecting the new geometry, in the new variant
+            bassins = bassins || ARRAY(
+                SELECT ba.id
+                FROM desimper.bassins_apport AS ba
+                JOIN desimper.surfaces_projet AS stockage ON stockage.id = ba.fk_id_surface
+                WHERE stockage.fk_id_variante = NEW.fk_id_variante
+                AND ST_Intersects(ba.geom, NEW.geom)
+            );
+            -- The surface is itself a storage surface: its area may have changed
+            stockages = stockages || ARRAY(
+                SELECT ba.fk_id_surface
+                FROM desimper.bassins_apport AS ba
+                WHERE ba.fk_id_surface = NEW.id
+            );
+        END IF;
+
+        IF TG_OP IN ('UPDATE', 'DELETE') THEN
+            -- "bassins_apport" intersecting the old geometry, in the old variant
+            bassins = bassins || ARRAY(
+                SELECT ba.id
+                FROM desimper.bassins_apport AS ba
+                JOIN desimper.surfaces_projet AS stockage ON stockage.id = ba.fk_id_surface
+                WHERE stockage.fk_id_variante = OLD.fk_id_variante
+                AND ST_Intersects(ba.geom, OLD.geom)
+            );
+        END IF;
+
+    ELSIF TG_TABLE_NAME = 'variantes' THEN
+        -- Storage surfaces of the variant
+        stockages = ARRAY(
+            SELECT ba.fk_id_surface
+            FROM desimper.bassins_apport AS ba
+            JOIN desimper.surfaces_projet AS stockage ON stockage.id = ba.fk_id_surface
+            WHERE stockage.fk_id_variante = NEW.id
+        );
+
+    ELSIF TG_TABLE_NAME = 'projets' THEN
+        -- Storage surfaces of the project
+        stockages = ARRAY(
+            SELECT ba.fk_id_surface
+            FROM desimper.bassins_apport AS ba
+            JOIN desimper.surfaces_projet AS stockage ON stockage.id = ba.fk_id_surface
+            WHERE stockage.fk_id_projet = NEW.id
+        );
+    END IF;
+
+    -- Recompute the active surfaces of the "bassins_apport"
+    FOR id_bassin IN
+        SELECT DISTINCT unnest(bassins)
+    LOOP
+        PERFORM desimper.fill_surfaces_actives(id_bassin);
+    END LOOP;
+
+    -- Recompute the height to store, once per storage surface
+    -- (storage surfaces listed above, and storage surfaces of the recomputed "bassins_apport")
+    FOR id_stockage IN
+        SELECT unnest(stockages)
+        UNION
+        SELECT ba.fk_id_surface
+        FROM desimper.bassins_apport AS ba
+        WHERE ba.id = ANY(bassins)
+    LOOP
+        PERFORM desimper.compute_storage_height(id_stockage);
+    END LOOP;
+
+    RETURN NULL;
+END;
+$$;
+
+
+-- FUNCTION trg_after_refresh_bassins_apport()
+COMMENT ON FUNCTION desimper.trg_after_refresh_bassins_apport() IS 'Fonction trigger qui recalcule les surfaces actives des bassins d''apport et les hauteurs à stocker des surfaces de stockage concernés par la modification d''un bassin d''apport, d''une surface, de la perméabilité d''une variante ou du secteur hydrologique d''un projet';
 
 
 --

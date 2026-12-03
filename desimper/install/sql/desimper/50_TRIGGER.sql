@@ -19,8 +19,28 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+-- bassins_apport refresh_bassins_apport
+CREATE TRIGGER refresh_bassins_apport AFTER INSERT OR DELETE OR UPDATE ON desimper.bassins_apport FOR EACH ROW EXECUTE PROCEDURE desimper.trg_after_refresh_bassins_apport();
+
+
+-- projets refresh_bassins_apport
+CREATE TRIGGER refresh_bassins_apport AFTER UPDATE ON desimper.projets FOR EACH ROW WHEN ((old.fk_id_secteur_hydrologique IS DISTINCT FROM new.fk_id_secteur_hydrologique)) EXECUTE FUNCTION desimper.trg_after_refresh_bassins_apport();
+
+
+-- surfaces_projet refresh_bassins_apport
+CREATE TRIGGER refresh_bassins_apport AFTER INSERT OR DELETE OR UPDATE ON desimper.surfaces_projet FOR EACH ROW EXECUTE PROCEDURE desimper.trg_after_refresh_bassins_apport();
+
+
+-- variantes refresh_bassins_apport
+CREATE TRIGGER refresh_bassins_apport AFTER UPDATE ON desimper.variantes FOR EACH ROW WHEN ((old.permeabilite IS DISTINCT FROM new.permeabilite)) EXECUTE FUNCTION desimper.trg_after_refresh_bassins_apport();
+
+
 -- variantes set_variantes_etat_initial
 CREATE TRIGGER set_variantes_etat_initial BEFORE INSERT OR UPDATE OF etat_initial, fk_id_projet ON desimper.variantes FOR EACH ROW EXECUTE PROCEDURE desimper.set_variantes_etat_initial();
+
+
+-- bassins_apport trg_aa_before_insert_or_update
+CREATE TRIGGER trg_aa_before_insert_or_update BEFORE INSERT OR UPDATE ON desimper.bassins_apport FOR EACH ROW EXECUTE PROCEDURE desimper.aa_before_insert_or_update();
 
 
 -- bassins_versants trg_aa_before_insert_or_update

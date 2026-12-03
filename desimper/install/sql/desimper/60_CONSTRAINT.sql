@@ -21,6 +21,11 @@ SET row_security = off;
 
 SET default_tablespace = '';
 
+-- bassins_apport bassins_apport_pkey
+ALTER TABLE ONLY desimper.bassins_apport
+    ADD CONSTRAINT bassins_apport_pkey PRIMARY KEY (id);
+
+
 -- bassins_versants bassins_versants_fk_id_projet_corrige_key
 ALTER TABLE ONLY desimper.bassins_versants
     ADD CONSTRAINT bassins_versants_fk_id_projet_corrige_key UNIQUE (fk_id_projet, corrige);
@@ -111,6 +116,26 @@ ALTER TABLE ONLY desimper.nomenclature_destinations
     ADD CONSTRAINT nomenclature_destinations_pkey PRIMARY KEY (id);
 
 
+-- nomenclature_hypotheses_permeabilite nomenclature_hypotheses_permeabilite_code_key
+ALTER TABLE ONLY desimper.nomenclature_hypotheses_permeabilite
+    ADD CONSTRAINT nomenclature_hypotheses_permeabilite_code_key UNIQUE (code);
+
+
+-- nomenclature_hypotheses_permeabilite nomenclature_hypotheses_permeabilite_pkey
+ALTER TABLE ONLY desimper.nomenclature_hypotheses_permeabilite
+    ADD CONSTRAINT nomenclature_hypotheses_permeabilite_pkey PRIMARY KEY (id);
+
+
+-- nomenclature_montana nomenclature_montana_pkey
+ALTER TABLE ONLY desimper.nomenclature_montana
+    ADD CONSTRAINT nomenclature_montana_pkey PRIMARY KEY (id);
+
+
+-- nomenclature_montana nomenclature_montana_secteur_periode_debut_key
+ALTER TABLE ONLY desimper.nomenclature_montana
+    ADD CONSTRAINT nomenclature_montana_secteur_periode_debut_key UNIQUE (fk_id_secteur_hydrologique, periode_retour, debut_duree_pluie);
+
+
 -- nomenclature_pollution nomenclature_pollution_code_key
 ALTER TABLE ONLY desimper.nomenclature_pollution
     ADD CONSTRAINT nomenclature_pollution_code_key UNIQUE (code);
@@ -171,11 +196,6 @@ ALTER TABLE ONLY desimper.nomenclature_usages_surface
     ADD CONSTRAINT nomenclature_usages_surface_pkey PRIMARY KEY (id);
 
 
--- pluviometrie pluviometrie_pkey
-ALTER TABLE ONLY desimper.pluviometrie
-    ADD CONSTRAINT pluviometrie_pkey PRIMARY KEY (id);
-
-
 -- projets projets_libelle_key
 ALTER TABLE ONLY desimper.projets
     ADD CONSTRAINT projets_libelle_key UNIQUE (libelle);
@@ -186,6 +206,31 @@ ALTER TABLE ONLY desimper.projets
     ADD CONSTRAINT projets_pkey PRIMARY KEY (id);
 
 
+-- resultats_pluie_surface_stockage resultats_pluie_surface_stockage_pkey
+ALTER TABLE ONLY desimper.resultats_pluie_surface_stockage
+    ADD CONSTRAINT resultats_pluie_surface_stockage_pkey PRIMARY KEY (id);
+
+
+-- resultats_pluie_surface_stockage resultats_pluie_surface_stockage_surface_periode_key
+ALTER TABLE ONLY desimper.resultats_pluie_surface_stockage
+    ADD CONSTRAINT resultats_pluie_surface_stockage_surface_periode_key UNIQUE (fk_id_surface_stockage, periode_retour);
+
+
+-- secteurs_hydrologiques secteurs_hydrologiques_code_key
+ALTER TABLE ONLY desimper.secteurs_hydrologiques
+    ADD CONSTRAINT secteurs_hydrologiques_code_key UNIQUE (code);
+
+
+-- secteurs_hydrologiques secteurs_hydrologiques_pkey
+ALTER TABLE ONLY desimper.secteurs_hydrologiques
+    ADD CONSTRAINT secteurs_hydrologiques_pkey PRIMARY KEY (id);
+
+
+-- surfaces_actives surfaces_actives_pkey
+ALTER TABLE ONLY desimper.surfaces_actives
+    ADD CONSTRAINT surfaces_actives_pkey PRIMARY KEY (id);
+
+
 -- surfaces_projet surfaces_projet_pkey
 ALTER TABLE ONLY desimper.surfaces_projet
     ADD CONSTRAINT surfaces_projet_pkey PRIMARY KEY (id);
@@ -194,6 +239,11 @@ ALTER TABLE ONLY desimper.surfaces_projet
 -- variantes variantes_pkey
 ALTER TABLE ONLY desimper.variantes
     ADD CONSTRAINT variantes_pkey PRIMARY KEY (id);
+
+
+-- bassins_apport bassins_apport_fk_id_surface_fkey
+ALTER TABLE ONLY desimper.bassins_apport
+    ADD CONSTRAINT bassins_apport_fk_id_surface_fkey FOREIGN KEY (fk_id_surface) REFERENCES desimper.surfaces_projet(id) ON DELETE CASCADE;
 
 
 -- bassins_versants bassins_versants_fk_id_projet_fkey
@@ -238,7 +288,7 @@ ALTER TABLE ONLY desimper.surfaces_projet
 
 -- variantes fk_projet_variantes
 ALTER TABLE ONLY desimper.variantes
-    ADD CONSTRAINT fk_projet_variantes FOREIGN KEY (fk_id_projet) REFERENCES desimper.projets(id);
+    ADD CONSTRAINT fk_projet_variantes FOREIGN KEY (fk_id_projet) REFERENCES desimper.projets(id) ON DELETE CASCADE;
 
 
 -- projets fk_type_projet
@@ -259,6 +309,26 @@ ALTER TABLE ONLY desimper.fleches_ecoulement
 -- lignes_ecoulement lignes_ecoulement_fk_id_projet_fkey
 ALTER TABLE ONLY desimper.lignes_ecoulement
     ADD CONSTRAINT lignes_ecoulement_fk_id_projet_fkey FOREIGN KEY (fk_id_projet) REFERENCES desimper.projets(id) ON DELETE CASCADE;
+
+
+-- projets projets_fk_id_secteur_hydrologique_fkey
+ALTER TABLE ONLY desimper.projets
+    ADD CONSTRAINT projets_fk_id_secteur_hydrologique_fkey FOREIGN KEY (fk_id_secteur_hydrologique) REFERENCES desimper.secteurs_hydrologiques(id);
+
+
+-- resultats_pluie_surface_stockage resultats_pluie_surface_stockage_fk_id_surface_stockage_fkey
+ALTER TABLE ONLY desimper.resultats_pluie_surface_stockage
+    ADD CONSTRAINT resultats_pluie_surface_stockage_fk_id_surface_stockage_fkey FOREIGN KEY (fk_id_surface_stockage) REFERENCES desimper.surfaces_projet(id) ON DELETE CASCADE;
+
+
+-- surfaces_actives surfaces_actives_fk_id_bassin_apport_fkey
+ALTER TABLE ONLY desimper.surfaces_actives
+    ADD CONSTRAINT surfaces_actives_fk_id_bassin_apport_fkey FOREIGN KEY (fk_id_bassin_apport) REFERENCES desimper.bassins_apport(id) ON DELETE CASCADE;
+
+
+-- surfaces_actives surfaces_actives_fk_id_surface_fkey
+ALTER TABLE ONLY desimper.surfaces_actives
+    ADD CONSTRAINT surfaces_actives_fk_id_surface_fkey FOREIGN KEY (fk_id_surface) REFERENCES desimper.surfaces_projet(id) ON DELETE CASCADE;
 
 
 --

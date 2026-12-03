@@ -21,6 +21,14 @@ SET row_security = off;
 
 SET default_tablespace = '';
 
+-- bassins_apport_fk_id_surface_idx
+CREATE INDEX bassins_apport_fk_id_surface_idx ON desimper.bassins_apport USING btree (fk_id_surface);
+
+
+-- bassins_apport_geom_idx
+CREATE INDEX bassins_apport_geom_idx ON desimper.bassins_apport USING gist (geom);
+
+
 -- bassins_versants_geom_idx
 CREATE INDEX bassins_versants_geom_idx ON desimper.bassins_versants USING gist (geom);
 
@@ -115,6 +123,22 @@ CREATE INDEX lignes_ecoulement_geom_idx ON desimper.lignes_ecoulement USING gist
 
 -- projets_geom_idx
 CREATE INDEX projets_geom_idx ON desimper.projets USING gist (geom);
+
+
+-- secteurs_hydrologiques_geom_idx
+CREATE INDEX secteurs_hydrologiques_geom_idx ON desimper.secteurs_hydrologiques USING gist (geom);
+
+
+-- surfaces_actives_fk_id_bassin_apport_idx
+CREATE INDEX surfaces_actives_fk_id_bassin_apport_idx ON desimper.surfaces_actives USING btree (fk_id_bassin_apport);
+
+
+-- surfaces_actives_fk_id_surface_idx
+CREATE INDEX surfaces_actives_fk_id_surface_idx ON desimper.surfaces_actives USING btree (fk_id_surface);
+
+
+-- surfaces_actives_geom_idx
+CREATE INDEX surfaces_actives_geom_idx ON desimper.surfaces_actives USING gist (geom);
 
 
 -- surfaces_projet_geom_idx

@@ -20,7 +20,7 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 -- FUNCTION aa_before_insert_or_update()
-COMMENT ON FUNCTION desimper.aa_before_insert_or_update() IS 'Met automatiquement à jour les champs suivants : cree_le, modifie_le, geom, commune_principale, surface_m';
+COMMENT ON FUNCTION desimper.aa_before_insert_or_update() IS 'Met automatiquement à jour les champs suivants : cree_le, modifie_le, geom, commune_principale, fk_id_secteur_hydrologique, surface_m';
 
 
 -- FUNCTION calculer_bassin_versant(id_projet integer)
@@ -35,6 +35,10 @@ Paramètres : taille des mailles des flèches (m), espacement des départs des l
 Renvoie le nombre de flèches et de lignes enregistrées.';
 
 
+-- FUNCTION compute_storage_height(id_surface_stockage integer)
+COMMENT ON FUNCTION desimper.compute_storage_height(id_surface_stockage integer) IS 'Calcule par la méthode des pluies, pour chaque période de retour du secteur hydrologique du projet, la hauteur maximale à stocker (mm) sur une surface de stockage, à partir des surfaces actives de tous ses bassins d''apport, et la durée de pluie (min) pour l''atteindre, et les enregistre dans la table resultats_pluie_surface_stockage';
+
+
 -- FUNCTION creer_bassin_versant_corrige(id_projet integer)
 COMMENT ON FUNCTION desimper.creer_bassin_versant_corrige(id_projet integer) IS 'Crée le bassin versant corrigé (corrige = true) d''un projet en copiant son bassin versant automatique.
 Ne fait rien s''il existe déjà.
@@ -43,6 +47,10 @@ Renvoie l''identifiant du bassin versant corrigé.';
 
 -- FUNCTION fill_contextes_projets(id_projet integer)
 COMMENT ON FUNCTION desimper.fill_contextes_projets(id_projet integer) IS 'Ajoute à la table contextes_projets les contextes qui intersectent le projet';
+
+
+-- FUNCTION fill_surfaces_actives(id_bassin_apport integer)
+COMMENT ON FUNCTION desimper.fill_surfaces_actives(id_bassin_apport integer) IS 'Fonction pour (re)calculer les surfaces actives d''un bassin d''apport : les surfaces de la variante du bassin d''apport sont découpées par ce bassin d''apport';
 
 
 -- FUNCTION hydro_bassin_point(p_point geometry, p_rayon double precision)
@@ -102,6 +110,38 @@ COMMENT ON FUNCTION desimper.trg_after_projet_insert_or_update() IS 'Fonction tr
 Appelle desimper.fill_contextes_projets() avec l''identifiant du projet.
 Supprime le bassin versant automatique du projet (le bassin versant corrigé est conservé), ainsi que ses flèches et lignes d''écoulement.
 Ne fait rien si la géométrie du projet n''a pas changé.';
+
+
+-- FUNCTION trg_after_refresh_bassins_apport()
+COMMENT ON FUNCTION desimper.trg_after_refresh_bassins_apport() IS 'Fonction trigger qui recalcule les surfaces actives des bassins d''apport et les hauteurs à stocker des surfaces de stockage concernés par la modification d''un bassin d''apport, d''une surface, de la perméabilité d''une variante ou du secteur hydrologique d''un projet';
+
+
+-- bassins_apport
+COMMENT ON TABLE desimper.bassins_apport IS 'Table stockant les bassins d''apport des surfaces de stockage d''une variante';
+
+
+-- bassins_apport.id
+COMMENT ON COLUMN desimper.bassins_apport.id IS 'Identifiant unique du bassin d''apport';
+
+
+-- bassins_apport.fk_id_surface
+COMMENT ON COLUMN desimper.bassins_apport.fk_id_surface IS 'Surface de stockage associée au bassin d''apport';
+
+
+-- bassins_apport.geom
+COMMENT ON COLUMN desimper.bassins_apport.geom IS 'Géométrie du bassin d''apport';
+
+
+-- bassins_apport.cree_le
+COMMENT ON COLUMN desimper.bassins_apport.cree_le IS 'Date de création du bassin d''apport';
+
+
+-- bassins_apport.modifie_le
+COMMENT ON COLUMN desimper.bassins_apport.modifie_le IS 'Date de modification du bassin d''apport';
+
+
+-- bassins_apport.login
+COMMENT ON COLUMN desimper.bassins_apport.login IS 'Utilisateur ayant créé le bassin d''apport';
 
 
 -- bassins_versants
@@ -452,6 +492,58 @@ COMMENT ON COLUMN desimper.nomenclature_destinations.code IS 'Code de la destina
 COMMENT ON COLUMN desimper.nomenclature_destinations.libelle IS 'Libellé de la destination';
 
 
+-- nomenclature_hypotheses_permeabilite
+COMMENT ON TABLE desimper.nomenclature_hypotheses_permeabilite IS 'Table des hypothèses de perméabilité du sol proposées pour les variantes';
+
+
+-- nomenclature_hypotheses_permeabilite.id
+COMMENT ON COLUMN desimper.nomenclature_hypotheses_permeabilite.id IS 'Identifiant unique de l''hypothèse de perméabilité';
+
+
+-- nomenclature_hypotheses_permeabilite.code
+COMMENT ON COLUMN desimper.nomenclature_hypotheses_permeabilite.code IS 'Code de l''hypothèse de perméabilité';
+
+
+-- nomenclature_hypotheses_permeabilite.libelle
+COMMENT ON COLUMN desimper.nomenclature_hypotheses_permeabilite.libelle IS 'Libellé de l''hypothèse de perméabilité';
+
+
+-- nomenclature_hypotheses_permeabilite.permeabilite
+COMMENT ON COLUMN desimper.nomenclature_hypotheses_permeabilite.permeabilite IS 'Perméabilité du sol (en m/s)';
+
+
+-- nomenclature_montana
+COMMENT ON TABLE desimper.nomenclature_montana IS 'Table des coefficients de Montana par secteur hydrologique, période de retour et durée de pluie';
+
+
+-- nomenclature_montana.id
+COMMENT ON COLUMN desimper.nomenclature_montana.id IS 'Identifiant unique du jeu de coefficients de Montana';
+
+
+-- nomenclature_montana.fk_id_secteur_hydrologique
+COMMENT ON COLUMN desimper.nomenclature_montana.fk_id_secteur_hydrologique IS 'Identifiant du secteur hydrologique (table secteurs_hydrologiques) auquel s''appliquent les coefficients';
+
+
+-- nomenclature_montana.periode_retour
+COMMENT ON COLUMN desimper.nomenclature_montana.periode_retour IS 'Période de retour de la pluie (en années)';
+
+
+-- nomenclature_montana.debut_duree_pluie
+COMMENT ON COLUMN desimper.nomenclature_montana.debut_duree_pluie IS 'Début de la plage de durées de pluie pour laquelle les coefficients s''appliquent (en minutes, exclu)';
+
+
+-- nomenclature_montana.fin_duree_pluie
+COMMENT ON COLUMN desimper.nomenclature_montana.fin_duree_pluie IS 'Fin de la plage de durées de pluie pour laquelle les coefficients s''appliquent (en minutes, inclus)';
+
+
+-- nomenclature_montana.a
+COMMENT ON COLUMN desimper.nomenclature_montana.a IS 'Variable a du coefficient de Montana';
+
+
+-- nomenclature_montana.b
+COMMENT ON COLUMN desimper.nomenclature_montana.b IS 'Variable b du coefficient de Montana';
+
+
 -- nomenclature_pollution
 COMMENT ON TABLE desimper.nomenclature_pollution IS 'Table des pollutions';
 
@@ -488,6 +580,10 @@ COMMENT ON COLUMN desimper.nomenclature_revetements.libelle IS 'Libellé du rev�
 COMMENT ON COLUMN desimper.nomenclature_revetements.impermeable IS 'Indique si le revêtement est imperméable (vrai) ou perméable (faux)';
 
 
+-- nomenclature_revetements.coef_ruissellement
+COMMENT ON COLUMN desimper.nomenclature_revetements.coef_ruissellement IS 'Coefficient de ruissellement du revêtement, utilisé pour calculer la surface active';
+
+
 -- nomenclature_type_projet
 COMMENT ON TABLE desimper.nomenclature_type_projet IS 'Table des types de projets';
 
@@ -518,30 +614,6 @@ COMMENT ON COLUMN desimper.nomenclature_usages_surface.code IS 'Code de l''usage
 
 -- nomenclature_usages_surface.libelle
 COMMENT ON COLUMN desimper.nomenclature_usages_surface.libelle IS 'libelle de l''usage de la surface';
-
-
--- pluviometrie
-COMMENT ON TABLE desimper.pluviometrie IS 'Table des pluviometries';
-
-
--- pluviometrie.id
-COMMENT ON COLUMN desimper.pluviometrie.id IS 'Identifiant unique des pluviometries';
-
-
--- pluviometrie.geom
-COMMENT ON COLUMN desimper.pluviometrie.geom IS 'Zone référentielle de pluviométrie';
-
-
--- pluviometrie.periode_retour_pluie
-COMMENT ON COLUMN desimper.pluviometrie.periode_retour_pluie IS 'Periode de retour de la pluie';
-
-
--- pluviometrie.duree
-COMMENT ON COLUMN desimper.pluviometrie.duree IS 'Durée de pluie';
-
-
--- pluviometrie.hauteur_precipitation
-COMMENT ON COLUMN desimper.pluviometrie.hauteur_precipitation IS 'Hauteur des précipitations';
 
 
 -- projets
@@ -588,6 +660,78 @@ COMMENT ON COLUMN desimper.projets.modifie_le IS 'Date de modification du projet
 COMMENT ON COLUMN desimper.projets.login IS 'Login de l''utilisateur qui a créé le contexte';
 
 
+-- projets.fk_id_secteur_hydrologique
+COMMENT ON COLUMN desimper.projets.fk_id_secteur_hydrologique IS 'Secteur hydrologique du projet (table secteurs_hydrologiques), qui détermine les coefficients de Montana utilisés. Calculé automatiquement à partir de la géométrie du projet';
+
+
+-- resultats_pluie_surface_stockage
+COMMENT ON TABLE desimper.resultats_pluie_surface_stockage IS 'Table stockant les résultats du calcul de la hauteur à stocker (méthode des pluies) pour chaque surface de stockage et chaque période de retour';
+
+
+-- resultats_pluie_surface_stockage.id
+COMMENT ON COLUMN desimper.resultats_pluie_surface_stockage.id IS 'Identifiant unique du résultat';
+
+
+-- resultats_pluie_surface_stockage.fk_id_surface_stockage
+COMMENT ON COLUMN desimper.resultats_pluie_surface_stockage.fk_id_surface_stockage IS 'Surface de stockage (table surfaces_projet) pour laquelle le résultat est calculé, à partir des surfaces actives de tous ses bassins d''apport';
+
+
+-- resultats_pluie_surface_stockage.periode_retour
+COMMENT ON COLUMN desimper.resultats_pluie_surface_stockage.periode_retour IS 'Période de retour pour laquelle le résultat est calculé (en années)';
+
+
+-- resultats_pluie_surface_stockage.hauteur_a_stocker
+COMMENT ON COLUMN desimper.resultats_pluie_surface_stockage.hauteur_a_stocker IS 'Hauteur maximale à stocker sur la surface de stockage (en mm)';
+
+
+-- resultats_pluie_surface_stockage.temps_pic
+COMMENT ON COLUMN desimper.resultats_pluie_surface_stockage.temps_pic IS 'Durée de pluie pour atteindre la hauteur maximale à stocker (en minutes)';
+
+
+-- secteurs_hydrologiques
+COMMENT ON TABLE desimper.secteurs_hydrologiques IS 'Table des secteurs hydrologiques, utilisés pour choisir les coefficients de Montana d''un projet';
+
+
+-- secteurs_hydrologiques.id
+COMMENT ON COLUMN desimper.secteurs_hydrologiques.id IS 'Identifiant unique du secteur hydrologique';
+
+
+-- secteurs_hydrologiques.code
+COMMENT ON COLUMN desimper.secteurs_hydrologiques.code IS 'Code du secteur hydrologique';
+
+
+-- secteurs_hydrologiques.libelle
+COMMENT ON COLUMN desimper.secteurs_hydrologiques.libelle IS 'Libellé du secteur hydrologique';
+
+
+-- secteurs_hydrologiques.geom
+COMMENT ON COLUMN desimper.secteurs_hydrologiques.geom IS 'Géométrie du secteur hydrologique';
+
+
+-- surfaces_actives
+COMMENT ON TABLE desimper.surfaces_actives IS 'Table stockant les surfaces actives pour chaque "bassin_apport"';
+
+
+-- surfaces_actives.id
+COMMENT ON COLUMN desimper.surfaces_actives.id IS 'Identifiant unique de la surface active';
+
+
+-- surfaces_actives.fk_id_bassin_apport
+COMMENT ON COLUMN desimper.surfaces_actives.fk_id_bassin_apport IS 'Bassin d''apport associé à la surface active';
+
+
+-- surfaces_actives.fk_id_surface
+COMMENT ON COLUMN desimper.surfaces_actives.fk_id_surface IS 'Référence vers la surface complète dans la table "surfaces_projet"';
+
+
+-- surfaces_actives.geom
+COMMENT ON COLUMN desimper.surfaces_actives.geom IS 'Géométrie de la surface active';
+
+
+-- surfaces_actives.surface_m
+COMMENT ON COLUMN desimper.surfaces_actives.surface_m IS 'Surface en mètres carrés de la surface active';
+
+
 -- surfaces_projet
 COMMENT ON TABLE desimper.surfaces_projet IS 'Table des surfaces du projet';
 
@@ -628,6 +772,10 @@ COMMENT ON COLUMN desimper.surfaces_projet.modifie_le IS 'Date de modification d
 COMMENT ON COLUMN desimper.surfaces_projet.login IS 'Login de l''utilisateur qui a créé le contexte';
 
 
+-- surfaces_projet.est_stockage
+COMMENT ON COLUMN desimper.surfaces_projet.est_stockage IS 'Indique si la surface est une surface de stockage des eaux pluviales (à laquelle sont rattachés des bassins d''apport)';
+
+
 -- variantes
 COMMENT ON TABLE desimper.variantes IS 'Table des variantes. Une variante correspond à une "version" d''un projet';
 
@@ -658,6 +806,10 @@ COMMENT ON COLUMN desimper.variantes.modifie_le IS 'Date de modification de la v
 
 -- variantes.login
 COMMENT ON COLUMN desimper.variantes.login IS 'Login de l''utilisateur qui a créé le contexte';
+
+
+-- variantes.permeabilite
+COMMENT ON COLUMN desimper.variantes.permeabilite IS 'Perméabilité du sol de la variante (en m/s), utilisée pour calculer la hauteur infiltrée';
 
 
 --
