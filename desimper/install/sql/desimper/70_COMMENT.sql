@@ -20,7 +20,12 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 -- FUNCTION aa_before_insert_or_update()
-COMMENT ON FUNCTION desimper.aa_before_insert_or_update() IS 'Met automatiquement à jour les champs suivants : cree_le, modifie_le, geom, commune_principale, fk_id_secteur_hydrologique, surface_m';
+COMMENT ON FUNCTION desimper.aa_before_insert_or_update() IS 'Met automatiquement à jour les champs suivants : cree_le, modifie_le, geom, commune_principale, fk_id_secteur_hydrologique, surface_m.
+Pour les surfaces et les bassins d''apport, applique aussi les règles de topologie :
+- la partie de la géométrie en dehors du projet est découpée (erreur si la géométrie est entièrement en dehors) ;
+- la partie de la géométrie qui recouvre d''autres objets du même type dans la même variante est découpée ; ces objets voisins ne sont pas modifiés (erreur s''il ne reste rien).
+La géométrie découpée est réaccrochée sur la grille de 5 cm et surface_m est recalculée.
+Ces règles ne sont appliquées que si la géométrie ou l''objet parent (variante, surface de stockage) a changé.';
 
 
 -- FUNCTION calculer_bassin_versant(id_projet integer)
