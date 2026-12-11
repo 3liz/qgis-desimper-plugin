@@ -51,6 +51,11 @@ ALTER TABLE ONLY desimper.contextes_projets
     ADD CONSTRAINT contextes_projets_pkey PRIMARY KEY (id);
 
 
+-- documentation documentation_pkey
+ALTER TABLE ONLY desimper.documentation
+    ADD CONSTRAINT documentation_pkey PRIMARY KEY (id);
+
+
 -- fleches_ecoulement fleches_ecoulement_pkey
 ALTER TABLE ONLY desimper.fleches_ecoulement
     ADD CONSTRAINT fleches_ecoulement_pkey PRIMARY KEY (id);

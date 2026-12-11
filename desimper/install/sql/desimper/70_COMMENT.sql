@@ -239,6 +239,50 @@ COMMENT ON COLUMN desimper.contextes_projets.est_contrainte IS 'Indique si le co
 COMMENT ON COLUMN desimper.contextes_projets.couleur IS 'Couleur de représentation du contexte';
 
 
+-- documentation
+COMMENT ON TABLE desimper.documentation IS 'Liste les items de documentation à présenter aux utilisateurs';
+
+
+-- documentation.id
+COMMENT ON COLUMN desimper.documentation.id IS 'Identifiant unique de l''item de documentation';
+
+
+-- documentation.libelle
+COMMENT ON COLUMN desimper.documentation.libelle IS 'Libellé (titre) de l''item, affiché aux utilisateurs';
+
+
+-- documentation.description
+COMMENT ON COLUMN desimper.documentation.description IS 'Description détaillée du contenu de l''item';
+
+
+-- documentation.categorie
+COMMENT ON COLUMN desimper.documentation.categorie IS 'Catégorie de l''item, utilisée pour regrouper la documentation';
+
+
+-- documentation.document
+COMMENT ON COLUMN desimper.documentation.document IS 'Chemin du document associé (fichier PDF, etc.)';
+
+
+-- documentation.illustration
+COMMENT ON COLUMN desimper.documentation.illustration IS 'Chemin de l''image d''illustration de l''item';
+
+
+-- documentation.lien
+COMMENT ON COLUMN desimper.documentation.lien IS 'Lien (URL) vers une ressource externe';
+
+
+-- documentation.cree_le
+COMMENT ON COLUMN desimper.documentation.cree_le IS 'Date et heure de création de l''item';
+
+
+-- documentation.modifie_le
+COMMENT ON COLUMN desimper.documentation.modifie_le IS 'Date et heure de dernière modification de l''item';
+
+
+-- documentation.login
+COMMENT ON COLUMN desimper.documentation.login IS 'Identifiant de l''utilisateur ayant créé ou modifié l''item en dernier';
+
+
 -- fleches_ecoulement
 COMMENT ON TABLE desimper.fleches_ecoulement IS 'Flèches d''écoulement des projets : une flèche par maille, orientée selon la direction moyenne de l''écoulement D8 des cellules de la maille. Calculées avec desimper.hydro_fleches_ecoulement().';
 

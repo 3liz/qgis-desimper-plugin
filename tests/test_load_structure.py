@@ -66,6 +66,7 @@ TABLES_FOR_CURRENT_VERSION = sorted(
         "nomenclature_hypotheses_permeabilite",
         "nomenclature_montana",
         "resultats_pluie_surface_stockage",
+        "documentation",
     ]
 )
 

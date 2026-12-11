@@ -51,6 +51,10 @@ CREATE TRIGGER trg_aa_before_insert_or_update BEFORE INSERT OR UPDATE ON desimpe
 CREATE TRIGGER trg_aa_before_insert_or_update BEFORE INSERT OR UPDATE ON desimper.contextes_projets FOR EACH ROW EXECUTE PROCEDURE desimper.aa_before_insert_or_update();
 
 
+-- documentation trg_aa_before_insert_or_update
+CREATE TRIGGER trg_aa_before_insert_or_update BEFORE INSERT OR UPDATE ON desimper.documentation FOR EACH ROW EXECUTE PROCEDURE desimper.aa_before_insert_or_update();
+
+
 -- liste_contextes trg_aa_before_insert_or_update
 CREATE TRIGGER trg_aa_before_insert_or_update BEFORE INSERT OR UPDATE ON desimper.liste_contextes FOR EACH ROW EXECUTE PROCEDURE desimper.aa_before_insert_or_update();
 
