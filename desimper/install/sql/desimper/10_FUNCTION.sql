@@ -27,6 +27,8 @@ DECLARE
     newjsonb jsonb;
     -- Topology: label of the edited object, used in the error messages
     libelle_objet text;
+    -- Topology: label of the objects it must not overlap, used in the error messages
+    libelle_voisins text;
     -- Topology: variant and project of the edited object
     id_variante_objet integer;
     id_projet_objet integer;
@@ -116,6 +118,7 @@ BEGIN
 
     IF TG_TABLE_NAME = 'surfaces_projet' THEN
         libelle_objet = 'La surface';
+        libelle_voisins = 'd''autres surfaces';
 
         -- Nothing to check if neither the geometry nor the variant has changed
         IF TG_OP = 'UPDATE'
@@ -128,6 +131,7 @@ BEGIN
         id_variante_objet = NEW.fk_id_variante;
     ELSE
         libelle_objet = 'Le bassin d''apport';
+        libelle_voisins = 'd''autres bassins d''apport ou des surfaces de stockage';
 
         -- Nothing to check if neither the geometry nor the storage surface has changed
         IF TG_OP = 'UPDATE'
@@ -176,13 +180,30 @@ BEGIN
         AND s.id IS DISTINCT FROM NEW.id
         AND ST_Intersects(s.geom, geom_decoupee);
     ELSE
-        -- Rule 3: "bassins d'apport" of the same variant
-        SELECT ST_Union(ba.geom) INTO geom_voisins
-        FROM desimper.bassins_apport AS ba
-        JOIN desimper.surfaces_projet AS s ON s.id = ba.fk_id_surface
-        WHERE s.fk_id_variante = id_variante_objet
-        AND ba.id IS DISTINCT FROM NEW.id
-        AND ST_Intersects(ba.geom, geom_decoupee);
+        -- Rules 3 and 4: other "bassins d'apport" and storage surfaces of the same variant
+        SELECT ST_Union(voisins.geom) INTO geom_voisins
+        FROM (
+            -- Rule 3: other "bassins d'apport" of the same variant
+            SELECT ba.geom
+            FROM desimper.bassins_apport AS ba
+            JOIN desimper.surfaces_projet AS s ON s.id = ba.fk_id_surface
+            WHERE s.fk_id_variante = id_variante_objet
+            AND ba.id IS DISTINCT FROM NEW.id
+            AND ST_Intersects(ba.geom, geom_decoupee)
+
+            UNION ALL
+
+            -- Rule 4: storage surfaces of the same variant.
+            -- The rain falling on a storage surface is already counted by compute_storage_height(),
+            -- so a "bassin d'apport" must not cover it, or it would be counted twice.
+            -- The own storage surface of the "bassin d'apport" is always excluded,
+            -- even if est_stockage has not been checked on it.
+            SELECT s.geom
+            FROM desimper.surfaces_projet AS s
+            WHERE s.fk_id_variante = id_variante_objet
+            AND (s.est_stockage OR s.id = NEW.fk_id_surface)
+            AND ST_Intersects(s.geom, geom_decoupee)
+        ) AS voisins;
     END IF;
 
     -- geom_voisins is NULL when no neighbour intersects the object
@@ -190,8 +211,8 @@ BEGIN
         geom_decoupee = ST_Multi(ST_CollectionExtract(ST_Difference(geom_decoupee, geom_voisins), 3));
 
         IF ST_IsEmpty(geom_decoupee) THEN
-            RAISE EXCEPTION '% se trouve entièrement sous d''autres objets de la même variante.',
-                libelle_objet;
+            RAISE EXCEPTION '% se trouve entièrement sous % de la même variante.',
+                libelle_objet, libelle_voisins;
         END IF;
     END IF;
 
@@ -224,7 +245,8 @@ $$;
 COMMENT ON FUNCTION desimper.aa_before_insert_or_update() IS 'Met automatiquement à jour les champs suivants : cree_le, modifie_le, geom, commune_principale, fk_id_secteur_hydrologique, surface_m.
 Pour les surfaces et les bassins d''apport, applique aussi les règles de topologie :
 - la partie de la géométrie en dehors du projet est découpée (erreur si la géométrie est entièrement en dehors) ;
-- la partie de la géométrie qui recouvre d''autres objets du même type dans la même variante est découpée ; ces objets voisins ne sont pas modifiés (erreur s''il ne reste rien).
+- la partie de la géométrie qui recouvre d''autres objets du même type dans la même variante est découpée ; ces objets voisins ne sont pas modifiés (erreur s''il ne reste rien) ;
+- un bassin d''apport est aussi découpé par les surfaces de stockage de sa variante (est_stockage, ou sa propre surface de stockage), déjà comptées dans la surface active par compute_storage_height().
 La géométrie découpée est réaccrochée sur la grille de 5 cm et surface_m est recalculée.
 Ces règles ne sont appliquées que si la géométrie ou l''objet parent (variante, surface de stockage) a changé.';
 
@@ -425,7 +447,7 @@ BEGIN
     END IF;
 
     -- Active surface A = sum of (surface x runoff coefficient) of the active surfaces
-    -- of all the "bassins_apport" of the storage surface
+    -- of all the "bassins_apport" of the storage surface, plus the storage surface itself (added below)
     SELECT
         SUM(sa.surface_m * nr.coef_ruissellement),
         COUNT(*) FILTER (WHERE nr.coef_ruissellement IS NULL)
@@ -448,6 +470,11 @@ BEGIN
             'message', 'Les bassins d''apport de la surface de stockage n''ont pas de surface active'
         );
     END IF;
+
+    -- The rain falling directly on the storage surface is entirely stored: runoff coefficient = 1.
+    -- The "bassins d'apport" cannot cover a storage surface (see aa_before_insert_or_update()),
+    -- so it is not already counted in their active surfaces.
+    surface_active = surface_active + surface_stockage * 1;
 
     -- Concentration coefficient Cc = A / Sp, and permeability converted from m/s to mm/h
     coeff_concentration = surface_active / surface_stockage;
@@ -529,7 +556,8 @@ $$;
 
 
 -- FUNCTION compute_storage_height(id_surface_stockage integer)
-COMMENT ON FUNCTION desimper.compute_storage_height(id_surface_stockage integer) IS 'Calcule par la méthode des pluies, pour chaque période de retour du secteur hydrologique du projet, la hauteur maximale à stocker (mm) sur une surface de stockage, à partir des surfaces actives de tous ses bassins d''apport, et la durée de pluie (min) pour l''atteindre, et les enregistre dans la table resultats_pluie_surface_stockage';
+COMMENT ON FUNCTION desimper.compute_storage_height(id_surface_stockage integer) IS 'Calcule par la méthode des pluies, pour chaque période de retour du secteur hydrologique du projet, la hauteur maximale à stocker (mm) sur une surface de stockage, et la durée de pluie (min) pour l''atteindre, et les enregistre dans la table resultats_pluie_surface_stockage.
+La surface active est la somme des surfaces actives de tous ses bassins d''apport (surface x coefficient de ruissellement), plus la surface de stockage elle-même avec un coefficient de 1.';
 
 
 -- creer_bassin_versant_corrige(integer)

@@ -23,7 +23,8 @@ SET row_security = off;
 COMMENT ON FUNCTION desimper.aa_before_insert_or_update() IS 'Met automatiquement à jour les champs suivants : cree_le, modifie_le, geom, commune_principale, fk_id_secteur_hydrologique, surface_m.
 Pour les surfaces et les bassins d''apport, applique aussi les règles de topologie :
 - la partie de la géométrie en dehors du projet est découpée (erreur si la géométrie est entièrement en dehors) ;
-- la partie de la géométrie qui recouvre d''autres objets du même type dans la même variante est découpée ; ces objets voisins ne sont pas modifiés (erreur s''il ne reste rien).
+- la partie de la géométrie qui recouvre d''autres objets du même type dans la même variante est découpée ; ces objets voisins ne sont pas modifiés (erreur s''il ne reste rien) ;
+- un bassin d''apport est aussi découpé par les surfaces de stockage de sa variante (est_stockage, ou sa propre surface de stockage), déjà comptées dans la surface active par compute_storage_height().
 La géométrie découpée est réaccrochée sur la grille de 5 cm et surface_m est recalculée.
 Ces règles ne sont appliquées que si la géométrie ou l''objet parent (variante, surface de stockage) a changé.';
 
@@ -41,7 +42,8 @@ Renvoie le nombre de flèches et de lignes enregistrées.';
 
 
 -- FUNCTION compute_storage_height(id_surface_stockage integer)
-COMMENT ON FUNCTION desimper.compute_storage_height(id_surface_stockage integer) IS 'Calcule par la méthode des pluies, pour chaque période de retour du secteur hydrologique du projet, la hauteur maximale à stocker (mm) sur une surface de stockage, à partir des surfaces actives de tous ses bassins d''apport, et la durée de pluie (min) pour l''atteindre, et les enregistre dans la table resultats_pluie_surface_stockage';
+COMMENT ON FUNCTION desimper.compute_storage_height(id_surface_stockage integer) IS 'Calcule par la méthode des pluies, pour chaque période de retour du secteur hydrologique du projet, la hauteur maximale à stocker (mm) sur une surface de stockage, et la durée de pluie (min) pour l''atteindre, et les enregistre dans la table resultats_pluie_surface_stockage.
+La surface active est la somme des surfaces actives de tous ses bassins d''apport (surface x coefficient de ruissellement), plus la surface de stockage elle-même avec un coefficient de 1.';
 
 
 -- FUNCTION creer_bassin_versant_corrige(id_projet integer)
