@@ -419,3 +419,18 @@ $$;
 -- FUNCTION compute_storage_height(id_surface_stockage integer)
 COMMENT ON FUNCTION desimper.compute_storage_height(id_surface_stockage integer) IS 'Calcule par la méthode des pluies, pour chaque période de retour du secteur hydrologique du projet, la hauteur maximale à stocker (mm) sur une surface de stockage, et la durée de pluie (min) pour l''atteindre, et les enregistre dans la table resultats_pluie_surface_stockage.
 La surface active est la somme des surfaces actives de tous ses bassins d''apport (surface x coefficient de ruissellement), plus la surface de stockage elle-même avec un coefficient de 1.';
+
+--
+-- Update runoff coefficient for "Autres surfaces imperméables" & "Autres surfaces perméables"
+--
+UPDATE desimper.nomenclature_revetements
+SET coef_ruissellement = 1
+WHERE code IN ('ASI');
+
+UPDATE desimper.nomenclature_revetements
+SET coef_ruissellement = 0.5
+WHERE code IN ('ASP');
+
+-- Fix wrong impermeable values (they were inverted)
+UPDATE desimper.nomenclature_revetements
+SET impermeable = NOT impermeable;

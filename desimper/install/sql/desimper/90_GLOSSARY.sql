@@ -74,19 +74,19 @@ INSERT INTO desimper.nomenclature_pollution (id, code, libelle) VALUES (3, 'AUT'
 -- Data for Name: nomenclature_revetements; Type: TABLE DATA; Schema: desimper; Owner: -
 --
 
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (1, 'PDR', 'Pavés drainants', true, 0.3);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (2, 'RDR', 'Revêtement drainant', true, 0.3);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (3, 'EV', 'Espaces verts', true, 0.2);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (4, 'SS', 'Sol souple', true, 0.3);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (5, 'SR', 'Stabilisé renforcé', true, 0.3);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (6, 'GR', 'Graviers', true, 0.2);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (7, 'DA', 'Dalles alvéolaires', true, 0.3);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (8, 'ASP', 'Autre surface perméable', true, NULL);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (9, 'EN', 'Enrobé', false, 1);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (10, 'PND', 'Pavés non drainants', false, 1);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (11, 'SRC', 'Stabilisé renforcé compacté', false, 1);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (12, 'TOI', 'Toiture', false, 1);
-INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (13, 'ASI', 'Autre surface imperméable', false, NULL);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (1, 'PDR', 'Pavés drainants', false, 0.3);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (2, 'RDR', 'Revêtement drainant', false, 0.3);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (3, 'EV', 'Espaces verts', false, 0.2);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (4, 'SS', 'Sol souple', false, 0.3);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (5, 'SR', 'Stabilisé renforcé', false, 0.3);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (6, 'GR', 'Graviers', false, 0.2);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (7, 'DA', 'Dalles alvéolaires', false, 0.3);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (9, 'EN', 'Enrobé', true, 1);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (10, 'PND', 'Pavés non drainants', true, 1);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (11, 'SRC', 'Stabilisé renforcé compacté', true, 1);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (12, 'TOI', 'Toiture', true, 1);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (13, 'ASI', 'Autre surface imperméable', true, 1);
+INSERT INTO desimper.nomenclature_revetements (id, code, libelle, impermeable, coef_ruissellement) VALUES (8, 'ASP', 'Autre surface perméable', false, 0.5);
 
 
 --
