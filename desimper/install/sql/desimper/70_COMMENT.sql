@@ -21,6 +21,7 @@ SET row_security = off;
 
 -- FUNCTION aa_before_insert_or_update()
 COMMENT ON FUNCTION desimper.aa_before_insert_or_update() IS 'Met automatiquement à jour les champs suivants : cree_le, modifie_le, geom, commune_principale, fk_id_secteur_hydrologique, surface_m.
+Pour les variantes, déduit la perméabilité (permeabilite) du choix de l''utilisateur (hypothese_permeabilite) : valeur de l''hypothèse dans nomenclature_hypotheses_permeabilite, ou valeur saisie (permeabilite_utilisateur) pour le choix AUTRE ; sans choix, la perméabilité envoyée est conservée. La valeur saisie est vidée quand le choix n''est pas AUTRE.
 Pour les surfaces et les bassins d''apport, applique aussi les règles de topologie :
 - la partie de la géométrie en dehors du projet est découpée (erreur si la géométrie est entièrement en dehors) ;
 - la partie de la géométrie qui recouvre d''autres objets du même type dans la même variante est découpée ; ces objets voisins ne sont pas modifiés (erreur s''il ne reste rien) ;
@@ -50,6 +51,13 @@ La surface active est la somme des surfaces actives de tous ses bassins d''appor
 COMMENT ON FUNCTION desimper.creer_bassin_versant_corrige(id_projet integer) IS 'Crée le bassin versant corrigé (corrige = true) d''un projet en copiant son bassin versant automatique.
 Ne fait rien s''il existe déjà.
 Renvoie l''identifiant du bassin versant corrigé.';
+
+
+-- FUNCTION dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text)
+COMMENT ON FUNCTION desimper.dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text) IS 'Duplique une variante dans le même projet, avec ses surfaces et ses bassins d''apport.
+Les surfaces actives et les résultats de la méthode des pluies ne sont pas copiés : ils sont recalculés par les triggers.
+Le libellé de la nouvelle variante est obligatoire.
+Renvoie l''identifiant de la nouvelle variante.';
 
 
 -- FUNCTION fill_contextes_projets(id_projet integer)
@@ -560,7 +568,7 @@ COMMENT ON COLUMN desimper.nomenclature_hypotheses_permeabilite.libelle IS 'Libe
 
 
 -- nomenclature_hypotheses_permeabilite.permeabilite
-COMMENT ON COLUMN desimper.nomenclature_hypotheses_permeabilite.permeabilite IS 'Perméabilité du sol (en m/s)';
+COMMENT ON COLUMN desimper.nomenclature_hypotheses_permeabilite.permeabilite IS 'Perméabilité du sol (en m/s). Vide pour le choix AUTRE : la valeur est alors saisie dans chaque variante (variantes.permeabilite_utilisateur)';
 
 
 -- nomenclature_montana
@@ -739,6 +747,14 @@ COMMENT ON COLUMN desimper.resultats_pluie_surface_stockage.hauteur_a_stocker IS
 COMMENT ON COLUMN desimper.resultats_pluie_surface_stockage.temps_pic IS 'Durée de pluie pour atteindre la hauteur maximale à stocker (en minutes)';
 
 
+-- resultats_pluie_surface_stockage.coef_concentration
+COMMENT ON COLUMN desimper.resultats_pluie_surface_stockage.coef_concentration IS 'Coefficient de concentration Cc = surface active / surface de stockage, utilisé pour le calcul (identique pour toutes les périodes de retour d''une même surface de stockage)';
+
+
+-- resultats_pluie_surface_stockage.temps_vidange
+COMMENT ON COLUMN desimper.resultats_pluie_surface_stockage.temps_vidange IS 'Temps de vidange de la surface de stockage (en heures).';
+
+
 -- secteurs_hydrologiques
 COMMENT ON TABLE desimper.secteurs_hydrologiques IS 'Table des secteurs hydrologiques, utilisés pour choisir les coefficients de Montana d''un projet';
 
@@ -860,7 +876,15 @@ COMMENT ON COLUMN desimper.variantes.login IS 'Login de l''utilisateur qui a cr�
 
 
 -- variantes.permeabilite
-COMMENT ON COLUMN desimper.variantes.permeabilite IS 'Perméabilité du sol de la variante (en m/s), utilisée pour calculer la hauteur infiltrée';
+COMMENT ON COLUMN desimper.variantes.permeabilite IS 'Perméabilité du sol de la variante (en m/s), utilisée pour calculer la hauteur infiltrée. Remplie automatiquement à partir de hypothese_permeabilite (valeur de l''hypothèse, ou permeabilite_utilisateur pour AUTRE).';
+
+
+-- variantes.hypothese_permeabilite
+COMMENT ON COLUMN desimper.variantes.hypothese_permeabilite IS 'Code de l''hypothèse de perméabilité choisie (nomenclature_hypotheses_permeabilite), ou AUTRE si la valeur est saisie par l''utilisateur dans permeabilite_utilisateur. La colonne permeabilite en est déduite automatiquement.';
+
+
+-- variantes.permeabilite_utilisateur
+COMMENT ON COLUMN desimper.variantes.permeabilite_utilisateur IS 'Perméabilité du sol saisie par l''utilisateur (en m/s, strictement entre 0 et 1). Obligatoire quand hypothese_permeabilite vaut AUTRE, vide sinon. Elle est reportée dans la colonne permeabilite.';
 
 
 --

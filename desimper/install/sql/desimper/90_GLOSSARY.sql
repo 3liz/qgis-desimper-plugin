@@ -50,9 +50,10 @@ INSERT INTO desimper.nomenclature_destinations (id, code, libelle) VALUES (7, 'A
 -- Data for Name: nomenclature_hypotheses_permeabilite; Type: TABLE DATA; Schema: desimper; Owner: -
 --
 
-INSERT INTO desimper.nomenclature_hypotheses_permeabilite (id, code, libelle, permeabilite) VALUES (1, 'HF', 'Hypothèse favorable', 0.00001);
-INSERT INTO desimper.nomenclature_hypotheses_permeabilite (id, code, libelle, permeabilite) VALUES (2, 'HM', 'Hypothèse moyenne', 0.000001);
-INSERT INTO desimper.nomenclature_hypotheses_permeabilite (id, code, libelle, permeabilite) VALUES (3, 'HD', 'Hypothèse défavorable', 0.0000003);
+INSERT INTO desimper.nomenclature_hypotheses_permeabilite (id, code, libelle, permeabilite) VALUES (4, 'AUTRE', 'Autre (valeur saisie)', NULL);
+INSERT INTO desimper.nomenclature_hypotheses_permeabilite (id, code, libelle, permeabilite) VALUES (1, 'HF', 'Hypothèse favorable (1e-05 m/s)', 0.00001);
+INSERT INTO desimper.nomenclature_hypotheses_permeabilite (id, code, libelle, permeabilite) VALUES (2, 'HM', 'Hypothèse moyenne (1e-06 m/s)', 0.000001);
+INSERT INTO desimper.nomenclature_hypotheses_permeabilite (id, code, libelle, permeabilite) VALUES (3, 'HD', 'Hypothèse défavorable (3e-07 m/s)', 0.0000003);
 
 
 --
@@ -120,7 +121,7 @@ SELECT pg_catalog.setval('desimper.nomenclature_destinations_id_seq', 7, true);
 -- Name: nomenclature_hypotheses_permeabilite_id_seq; Type: SEQUENCE SET; Schema: desimper; Owner: -
 --
 
-SELECT pg_catalog.setval('desimper.nomenclature_hypotheses_permeabilite_id_seq', 3, true);
+SELECT pg_catalog.setval('desimper.nomenclature_hypotheses_permeabilite_id_seq', 4, true);
 
 
 --

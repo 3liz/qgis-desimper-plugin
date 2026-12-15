@@ -384,7 +384,7 @@ CREATE TABLE desimper.nomenclature_hypotheses_permeabilite (
     id integer NOT NULL,
     code text NOT NULL,
     libelle text NOT NULL,
-    permeabilite numeric NOT NULL
+    permeabilite numeric
 );
 
 
@@ -562,7 +562,9 @@ CREATE TABLE desimper.resultats_pluie_surface_stockage (
     fk_id_surface_stockage integer NOT NULL,
     periode_retour integer NOT NULL,
     hauteur_a_stocker numeric NOT NULL,
-    temps_pic integer NOT NULL
+    temps_pic integer NOT NULL,
+    coef_concentration numeric,
+    temps_vidange integer
 );
 
 
@@ -670,7 +672,15 @@ CREATE TABLE desimper.variantes (
     cree_le timestamp without time zone DEFAULT (now())::timestamp(0) without time zone,
     modifie_le timestamp without time zone DEFAULT (now())::timestamp(0) without time zone,
     login text,
-    permeabilite numeric
+    permeabilite numeric,
+    hypothese_permeabilite text,
+    permeabilite_utilisateur numeric,
+    CONSTRAINT variantes_permeabilite_utilisateur_autre_check CHECK (
+CASE
+    WHEN (hypothese_permeabilite = 'AUTRE'::text) THEN (permeabilite_utilisateur IS NOT NULL)
+    ELSE (permeabilite_utilisateur IS NULL)
+END),
+    CONSTRAINT variantes_permeabilite_utilisateur_check CHECK (((permeabilite_utilisateur > (0)::numeric) AND (permeabilite_utilisateur < (1)::numeric)))
 );
 
 

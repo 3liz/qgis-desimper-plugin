@@ -108,6 +108,33 @@ BEGIN
         LIMIT 1;
     END IF;
 
+    -- PERMEABILITY (variants only)
+    -- permeabilite is deduced from the choice of the user (hypothese_permeabilite):
+    -- value of the hypothesis in the nomenclature, or value entered by the user
+    -- (permeabilite_utilisateur) for the choice "AUTRE".
+    -- permeabilite stays the only value read by the computations (compute_storage_height()...).
+    -- Without choice (variant created before version 12, or by a client unaware of the choice),
+    -- permeabilite is kept as sent.
+    -- Placed before the topology, which returns early for the other tables.
+    -- Nested IF: the fields of variantes must only be read for this table (see TOPOLOGY below).
+    IF TG_TABLE_NAME = 'variantes' THEN
+        IF NEW.hypothese_permeabilite = 'AUTRE' THEN
+            -- If the entered value is empty,
+            -- the constraint variantes_permeabilite_utilisateur_autre_check rejects the row
+            NEW.permeabilite = NEW.permeabilite_utilisateur;
+        ELSE
+            -- One of the hypotheses, or no choice: an entered value is cleared.
+            -- It is not used, may remain in the hidden form field, and would be misleading in the popups.
+            NEW.permeabilite_utilisateur = NULL;
+
+            IF NEW.hypothese_permeabilite IS NOT NULL THEN
+                SELECT n.permeabilite INTO NEW.permeabilite
+                FROM desimper.nomenclature_hypotheses_permeabilite AS n
+                WHERE n.code = NEW.hypothese_permeabilite;
+            END IF;
+        END IF;
+    END IF;
+
     -- TOPOLOGY (surfaces and "bassins d'apport" only)
     -- Done last, on the geometry already snapped on the 5 cm grid.
     -- The fields specific to each table are read in separate blocks:
@@ -243,6 +270,7 @@ $$;
 
 -- FUNCTION aa_before_insert_or_update()
 COMMENT ON FUNCTION desimper.aa_before_insert_or_update() IS 'Met automatiquement à jour les champs suivants : cree_le, modifie_le, geom, commune_principale, fk_id_secteur_hydrologique, surface_m.
+Pour les variantes, déduit la perméabilité (permeabilite) du choix de l''utilisateur (hypothese_permeabilite) : valeur de l''hypothèse dans nomenclature_hypotheses_permeabilite, ou valeur saisie (permeabilite_utilisateur) pour le choix AUTRE ; sans choix, la perméabilité envoyée est conservée. La valeur saisie est vidée quand le choix n''est pas AUTRE.
 Pour les surfaces et les bassins d''apport, applique aussi les règles de topologie :
 - la partie de la géométrie en dehors du projet est découpée (erreur si la géométrie est entièrement en dehors) ;
 - la partie de la géométrie qui recouvre d''autres objets du même type dans la même variante est découpée ; ces objets voisins ne sont pas modifiés (erreur s''il ne reste rien) ;
@@ -396,6 +424,7 @@ DECLARE
     hauteur_max numeric;
     duree_pic integer;
     nb_periodes integer := 0;
+    duree_vidange numeric;
 BEGIN
 
     -- Get the variant, the hydrological sector, the permeability and the storage surface area
@@ -526,12 +555,15 @@ BEGIN
             t_debut = t_fin + 1;
         END LOOP;
 
+        -- compute the draining time of the storage surface
+        duree_vidange = ((hauteur_max/1000*surface_stockage)/(permeabilite_m_s*surface_stockage))/60/60; -- in hours
+
         -- Store the maximum height to store of the return period and the duration to reach it
         IF hauteur_max IS NOT NULL THEN
             INSERT INTO desimper.resultats_pluie_surface_stockage
-                (fk_id_surface_stockage, periode_retour, hauteur_a_stocker, temps_pic)
+                (fk_id_surface_stockage, periode_retour, hauteur_a_stocker, temps_pic, coef_concentration, temps_vidange)
             VALUES
-                (id_surface_stockage, periode.periode_retour, round(hauteur_max, 2), duree_pic);
+                (id_surface_stockage, periode.periode_retour, round(hauteur_max, 2), duree_pic, round(coeff_concentration, 2), round(duree_vidange));
             nb_periodes = nb_periodes + 1;
         END IF;
     END LOOP;
@@ -599,6 +631,95 @@ $$;
 COMMENT ON FUNCTION desimper.creer_bassin_versant_corrige(id_projet integer) IS 'Crée le bassin versant corrigé (corrige = true) d''un projet en copiant son bassin versant automatique.
 Ne fait rien s''il existe déjà.
 Renvoie l''identifiant du bassin versant corrigé.';
+
+
+-- dupliquer_variante(integer, text, text)
+CREATE FUNCTION desimper.dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text DEFAULT NULL::text) RETURNS integer
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    variante_source record;
+    surface_source record;
+    id_nouvelle_variante integer;
+    id_nouvelle_surface integer;
+    -- Matching between the id of each source surface and the id of its copy,
+    -- as a JSON object {"<source id>": <copy id>}, used to attach the copied "bassins d'apport"
+    correspondance_surfaces jsonb := '{}';
+BEGIN
+
+    -- Get the variant to duplicate
+    SELECT v.fk_id_projet, v.libelle, v.permeabilite, v.hypothese_permeabilite, v.permeabilite_utilisateur
+    INTO variante_source
+    FROM desimper.variantes AS v
+    WHERE v.id = id_variante;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La variante % n''existe pas.', id_variante;
+    END IF;
+
+    -- The label of the copy is mandatory: it is given by the user (Lizmap action parameter).
+    -- trim() also rejects a label made only of spaces.
+    IF nouveau_libelle IS NULL OR trim(nouveau_libelle) = '' THEN
+        RAISE EXCEPTION 'Le libellé de la nouvelle variante ne peut pas être vide.';
+    END IF;
+
+    -- 1. Copy the variant, in the same project.
+    -- etat_initial is forced to false by the trigger set_variantes_etat_initial(),
+    -- since the project already has an initial state (the source variant or another one).
+    -- The permeability choice (hypothese_permeabilite, permeabilite_utilisateur) is copied:
+    -- the trigger function aa_before_insert_or_update() deduces permeabilite from it, as for any variant.
+    -- permeabilite itself is also copied, for a variant without choice (hypothese_permeabilite empty).
+    INSERT INTO desimper.variantes
+        (fk_id_projet, libelle, etat_initial, permeabilite, hypothese_permeabilite, permeabilite_utilisateur, login)
+    VALUES
+        (variante_source.fk_id_projet, nouveau_libelle, false, variante_source.permeabilite,
+         variante_source.hypothese_permeabilite, variante_source.permeabilite_utilisateur, login_utilisateur)
+    RETURNING id INTO id_nouvelle_variante;
+
+    -- 2. Copy the surfaces one by one, to remember the id of each copy.
+    -- No "bassin d'apport" exists yet in the new variant, so the triggers have nothing to compute here.
+    FOR surface_source IN
+        SELECT sp.id, sp.fk_id_projet, sp.surface_m, sp.geom, sp.fk_usages_surface, sp.fk_revetements, sp.est_stockage
+        FROM desimper.surfaces_projet AS sp
+        WHERE sp.fk_id_variante = id_variante
+        ORDER BY sp.id
+    LOOP
+        INSERT INTO desimper.surfaces_projet
+            (fk_id_projet, fk_id_variante, surface_m, geom, fk_usages_surface, fk_revetements, est_stockage, login)
+        VALUES
+            (surface_source.fk_id_projet, id_nouvelle_variante, surface_source.surface_m, surface_source.geom,
+             surface_source.fk_usages_surface, surface_source.fk_revetements, surface_source.est_stockage,
+             login_utilisateur)
+        RETURNING id INTO id_nouvelle_surface;
+
+        correspondance_surfaces = correspondance_surfaces
+            || jsonb_build_object(surface_source.id::text, id_nouvelle_surface);
+    END LOOP;
+
+    -- 3. Copy the "bassins d'apport", attached to the copy of their storage surface.
+    -- Done after all the surfaces, so that the topology rules see every surface of the new variant.
+    -- The triggers of bassins_apport then fill the active surfaces (fill_surfaces_actives())
+    -- and the results of the rain method (compute_storage_height()): they are not copied here.
+    INSERT INTO desimper.bassins_apport (fk_id_surface, geom, login)
+    SELECT
+        (correspondance_surfaces ->> ba.fk_id_surface::text)::integer,
+        ba.geom,
+        login_utilisateur
+    FROM desimper.bassins_apport AS ba
+    JOIN desimper.surfaces_projet AS stockage ON stockage.id = ba.fk_id_surface
+    WHERE stockage.fk_id_variante = id_variante
+    ORDER BY ba.id;
+
+    RETURN id_nouvelle_variante;
+END;
+$$;
+
+
+-- FUNCTION dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text)
+COMMENT ON FUNCTION desimper.dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text) IS 'Duplique une variante dans le même projet, avec ses surfaces et ses bassins d''apport.
+Les surfaces actives et les résultats de la méthode des pluies ne sont pas copiés : ils sont recalculés par les triggers.
+Le libellé de la nouvelle variante est obligatoire.
+Renvoie l''identifiant de la nouvelle variante.';
 
 
 -- fill_contextes_projets(integer)

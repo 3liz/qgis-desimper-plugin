@@ -266,6 +266,11 @@ ALTER TABLE ONLY desimper.projets
     ADD CONSTRAINT fk_destination FOREIGN KEY (fk_destination) REFERENCES desimper.nomenclature_destinations(code);
 
 
+-- variantes fk_hypothese_permeabilite
+ALTER TABLE ONLY desimper.variantes
+    ADD CONSTRAINT fk_hypothese_permeabilite FOREIGN KEY (hypothese_permeabilite) REFERENCES desimper.nomenclature_hypotheses_permeabilite(code);
+
+
 -- contextes_projets fk_id_projet
 ALTER TABLE ONLY desimper.contextes_projets
     ADD CONSTRAINT fk_id_projet FOREIGN KEY (fk_id_projet) REFERENCES desimper.projets(id) ON DELETE CASCADE;
@@ -303,7 +308,7 @@ ALTER TABLE ONLY desimper.projets
 
 -- surfaces_projet fk_variante_surfaces_projet
 ALTER TABLE ONLY desimper.surfaces_projet
-    ADD CONSTRAINT fk_variante_surfaces_projet FOREIGN KEY (fk_id_variante) REFERENCES desimper.variantes(id);
+    ADD CONSTRAINT fk_variante_surfaces_projet FOREIGN KEY (fk_id_variante) REFERENCES desimper.variantes(id) ON DELETE CASCADE;
 
 
 -- fleches_ecoulement fleches_ecoulement_fk_id_projet_fkey
