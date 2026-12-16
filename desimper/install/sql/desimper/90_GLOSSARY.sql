@@ -111,6 +111,15 @@ INSERT INTO desimper.nomenclature_usages_surface (id, code, libelle) VALUES (6, 
 
 
 --
+-- Data for Name: nomenclature_vigilance; Type: TABLE DATA; Schema: desimper; Owner: -
+--
+
+INSERT INTO desimper.nomenclature_vigilance (id, code, libelle, description) VALUES (1, 'PENTE_2_5', 'Pente entre 2 et 5 %', 'Votre ouvrage est situé dans un secteur où la pente est comprise entre 2 et 5%, un cloisonnement sera donc à mettre en place au niveau de l''ouvrage afin d''optimiser les hauteurs d''eau stockées.');
+INSERT INTO desimper.nomenclature_vigilance (id, code, libelle, description) VALUES (2, 'PENTE_SUP_5', 'Pente supérieure à 5 %', 'Votre ouvrage est concerné par une pente supérieure à 5%, si la topographie du site n''est pas modifiée localement, le stockage dans cet ouvrage sera difficile à mettre en œuvre.');
+INSERT INTO desimper.nomenclature_vigilance (id, code, libelle, description) VALUES (3, 'COEF_CONCENTRATION', 'Coefficient de concentration élevé', 'Le coefficient de concentration de l''ouvrage (rapport entre surface perméable et surface d''apport) est important, les hauteurs à stocker dans l''ouvrage concerné risquent d''être trop élevées.');
+
+
+--
 -- Name: nomenclature_destinations_id_seq; Type: SEQUENCE SET; Schema: desimper; Owner: -
 --
 
@@ -157,6 +166,13 @@ SELECT pg_catalog.setval('desimper.nomenclature_type_projet_id_seq', 2, true);
 --
 
 SELECT pg_catalog.setval('desimper.nomenclature_usages_surface_id_seq', 6, true);
+
+
+--
+-- Name: nomenclature_vigilance_id_seq; Type: SEQUENCE SET; Schema: desimper; Owner: -
+--
+
+SELECT pg_catalog.setval('desimper.nomenclature_vigilance_id_seq', 3, true);
 
 
 --

@@ -201,6 +201,16 @@ ALTER TABLE ONLY desimper.nomenclature_usages_surface
     ADD CONSTRAINT nomenclature_usages_surface_pkey PRIMARY KEY (id);
 
 
+-- nomenclature_vigilance nomenclature_vigilance_code_key
+ALTER TABLE ONLY desimper.nomenclature_vigilance
+    ADD CONSTRAINT nomenclature_vigilance_code_key UNIQUE (code);
+
+
+-- nomenclature_vigilance nomenclature_vigilance_pkey
+ALTER TABLE ONLY desimper.nomenclature_vigilance
+    ADD CONSTRAINT nomenclature_vigilance_pkey PRIMARY KEY (id);
+
+
 -- projets projets_libelle_key
 ALTER TABLE ONLY desimper.projets
     ADD CONSTRAINT projets_libelle_key UNIQUE (libelle);
@@ -209,6 +219,11 @@ ALTER TABLE ONLY desimper.projets
 -- projets projets_pkey
 ALTER TABLE ONLY desimper.projets
     ADD CONSTRAINT projets_pkey PRIMARY KEY (id);
+
+
+-- raster_mnt raster_mnt_pkey
+ALTER TABLE ONLY desimper.raster_mnt
+    ADD CONSTRAINT raster_mnt_pkey PRIMARY KEY (rid);
 
 
 -- resultats_pluie_surface_stockage resultats_pluie_surface_stockage_pkey
@@ -244,6 +259,11 @@ ALTER TABLE ONLY desimper.surfaces_projet
 -- variantes variantes_pkey
 ALTER TABLE ONLY desimper.variantes
     ADD CONSTRAINT variantes_pkey PRIMARY KEY (id);
+
+
+-- vigilance vigilance_pkey
+ALTER TABLE ONLY desimper.vigilance
+    ADD CONSTRAINT vigilance_pkey PRIMARY KEY (id);
 
 
 -- bassins_apport bassins_apport_fk_id_surface_fkey
@@ -339,6 +359,16 @@ ALTER TABLE ONLY desimper.surfaces_actives
 -- surfaces_actives surfaces_actives_fk_id_surface_fkey
 ALTER TABLE ONLY desimper.surfaces_actives
     ADD CONSTRAINT surfaces_actives_fk_id_surface_fkey FOREIGN KEY (fk_id_surface) REFERENCES desimper.surfaces_projet(id) ON DELETE CASCADE;
+
+
+-- vigilance vigilance_fk_id_surface_fkey
+ALTER TABLE ONLY desimper.vigilance
+    ADD CONSTRAINT vigilance_fk_id_surface_fkey FOREIGN KEY (fk_id_surface) REFERENCES desimper.surfaces_projet(id) ON DELETE CASCADE;
+
+
+-- vigilance vigilance_fk_vigilance_fkey
+ALTER TABLE ONLY desimper.vigilance
+    ADD CONSTRAINT vigilance_fk_vigilance_fkey FOREIGN KEY (fk_vigilance) REFERENCES desimper.nomenclature_vigilance(code);
 
 
 --

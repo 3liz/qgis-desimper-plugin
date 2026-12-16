@@ -27,5 +27,5 @@ supportQt6=True
 hasProcessingProvider=True
 
 [desimper]
-schemaVersion=12
+schemaVersion=13
 schemaName=desimper

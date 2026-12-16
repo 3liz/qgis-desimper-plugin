@@ -611,3 +611,221 @@ def test_permeabilite_variante(initialized_database: psycopg.Connection):
 
     # The refused updates have not changed the variant
     assert permeabilite_variante(cursor, id_variante) == (None, None, Decimal("0.00002"))
+
+
+# Vigilance points of the storage surfaces.
+#
+# Synthetic DEM: a 200 x 200 m raster at 1 m, from (-50, -50) to (150, 150), covering
+# the project 1 (square 0 0 - 100 100). It is an inclined plane rising to the east:
+# the altitude of a pixel is (column number x pente / 100), so that its slope is
+# exactly `pente` %. It is split into tiles of 55 pixels: a tile limit (x = 5) crosses
+# the storage surface of creer_variante_avec_stockage() (0 0 - 15 10).
+MNT_SQL = """
+    INSERT INTO desimper.raster_mnt (rast)
+    SELECT ST_Tile(
+        ST_MapAlgebra(
+            ST_AddBand(
+                ST_MakeEmptyRaster(200, 200, -50, 150, 1, -1, 0, 0, 2154),
+                '32BF'::text, 0
+            ),
+            1, '32BF', %(expression)s
+        ),
+        55, 55
+    )
+"""
+
+
+def charger_mnt_expression(cursor: psycopg.Cursor, expression: str):
+    """Replace the DEM by a raster whose altitudes (m) are given by a map algebra expression.
+
+    [rast.x] is the column number and [rast.y] the row number of the pixel, from 1.
+    With 1 m pixels from (-50, 150), the pixel (x, y) has its centre at (x - 50.5, 150.5 - y):
+    the storage surface (0 0 - 15 10) covers the columns 51 to 65 and the rows 141 to 150.
+    """
+    cursor.execute("DELETE FROM desimper.raster_mnt")
+    cursor.execute(MNT_SQL, {"expression": expression})
+
+
+def charger_mnt(cursor: psycopg.Cursor, pente: float):
+    """Replace the DEM by an inclined plane whose slope is `pente` %."""
+    # Altitude (m) = column number (1 m pixels) x slope / 100
+    charger_mnt_expression(cursor, f"[rast.x] * {pente / 100}")
+
+
+def points_vigilance(cursor: psycopg.Cursor, id_surface: int) -> list[tuple[Any, ...]]:
+    """Return (code, valeur, point inside the surface) of the vigilance points of a surface."""
+    cursor.execute(
+        """
+        SELECT v.fk_vigilance, v.valeur, ST_Within(v.geom, sp.geom)
+        FROM desimper.vigilance AS v
+        JOIN desimper.surfaces_projet AS sp ON sp.id = v.fk_id_surface
+        WHERE v.fk_id_surface = %s
+        ORDER BY v.fk_vigilance
+        """,
+        (id_surface,),
+    )
+    return cursor.fetchall()
+
+
+def test_hydro_pente(initialized_database: psycopg.Connection):
+    """Compute the slope under a polygon from the DEM (90th percentile of the pixel slopes)."""
+    cursor = initialized_database.cursor()
+    stockage = "ST_MakeEnvelope(0, 0, 15, 10, 2154)"
+
+    # No DEM: no slope
+    cursor.execute(f"SELECT desimper.hydro_pente({stockage})")
+    assert fetch_one(cursor) == (None,)
+
+    # Inclined planes: the slope is the same everywhere, even across the tile limit
+    for pente in (0, 3, 8):
+        charger_mnt(cursor, pente)
+        cursor.execute(f"SELECT desimper.hydro_pente({stockage})")
+        (resultat,) = fetch_one(cursor)
+        assert resultat == pytest.approx(pente, abs=0.01)
+
+    # Polygon smaller than a pixel: slope of the pixel under it
+    cursor.execute("SELECT desimper.hydro_pente(ST_MakeEnvelope(1.1, 1.1, 1.4, 1.4, 2154))")
+    (resultat,) = fetch_one(cursor)
+    assert resultat == pytest.approx(8, abs=0.01)
+
+    # Polygon outside the DEM
+    cursor.execute("SELECT desimper.hydro_pente(ST_MakeEnvelope(1000, 1000, 1010, 1010, 2154))")
+    assert fetch_one(cursor) == (None,)
+
+    # Flat western half (columns 51 to 57), 10 % slope on the eastern half (columns 59 to 65),
+    # 5 % on the column 58 in between. The mean would be about 5 %: the 90th percentile
+    # gives the slope of the steep half, which is the problem for a storage surface.
+    charger_mnt_expression(cursor, "GREATEST([rast.x] - 58, 0) * 0.1")
+    cursor.execute(f"SELECT desimper.hydro_pente({stockage})")
+    (resultat,) = fetch_one(cursor)
+    assert resultat == pytest.approx(10, abs=0.01)
+
+    # Flat ground with a single pixel raised by 1 m in the middle of the polygon (a low wall,
+    # a kerb...): only its 8 neighbours are steep, about 5 % of the 150 pixels of the polygon.
+    # The 90th percentile ignores them, the maximum (p_centile = 1) does not.
+    charger_mnt_expression(cursor, "CASE WHEN [rast.x] = 58 AND [rast.y] = 145 THEN 1 ELSE 0 END")
+    cursor.execute(f"SELECT desimper.hydro_pente({stockage})")
+    (resultat,) = fetch_one(cursor)
+    assert resultat == pytest.approx(0, abs=0.01)
+    cursor.execute(f"SELECT desimper.hydro_pente({stockage}, 1)")
+    (resultat,) = fetch_one(cursor)
+    assert resultat > 5
+
+
+def test_vigilance_pente(initialized_database: psycopg.Connection):
+    """Compute the slope vigilance points of a storage surface."""
+    cursor = initialized_database.cursor()
+    ids = creer_variante_avec_stockage(cursor)
+
+    # No DEM: no point, and no error
+    assert points_vigilance(cursor, ids["stockage"]) == []
+    cursor.execute("SELECT desimper.calculer_vigilance_pente(%s)", (ids["stockage"],))
+    (retour,) = fetch_one(cursor)
+    assert retour["status"] == "success"
+    assert retour["message"] == "Pas de MNT sous la surface de stockage"
+
+    # Slope between 2 and 5 %
+    charger_mnt(cursor, 3)
+    cursor.execute("SELECT desimper.calculer_vigilance_pente(%s)", (ids["stockage"],))
+    (retour,) = fetch_one(cursor)
+    assert retour["code_vigilance"] == "PENTE_2_5"
+    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_2_5", Decimal("3.00"), True)]
+
+    # Slope above 5 %: the previous point is replaced
+    charger_mnt(cursor, 8)
+    cursor.execute("SELECT desimper.calculer_vigilance_pente(%s)", (ids["stockage"],))
+    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_SUP_5", Decimal("8.00"), True)]
+
+    # The surface which is not a storage surface: no point (trigger)
+    cursor.execute(
+        "UPDATE desimper.surfaces_projet SET est_stockage = false WHERE id = %s",
+        (ids["stockage"],),
+    )
+    assert points_vigilance(cursor, ids["stockage"]) == []
+
+    # Again a storage surface: the point is computed by the trigger
+    cursor.execute(
+        "UPDATE desimper.surfaces_projet SET est_stockage = true WHERE id = %s",
+        (ids["stockage"],),
+    )
+    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_SUP_5", Decimal("8.00"), True)]
+
+    # The asphalt surface is not a storage surface: no point
+    cursor.execute("SELECT desimper.calculer_vigilance_pente(%s)", (ids["enrobe"],))
+    assert points_vigilance(cursor, ids["enrobe"]) == []
+
+    # Half of the surface flat, half at 10 %: point PENTE_SUP_5
+    # (the mean, about 5 %, would only have given PENTE_2_5)
+    charger_mnt_expression(cursor, "GREATEST([rast.x] - 58, 0) * 0.1")
+    cursor.execute("SELECT desimper.calculer_vigilance_pente(%s)", (ids["stockage"],))
+    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_SUP_5", Decimal("10.00"), True)]
+
+    # Flat ground: no point
+    charger_mnt(cursor, 0)
+    cursor.execute("SELECT desimper.calculer_vigilance_pente(%s)", (ids["stockage"],))
+    assert points_vigilance(cursor, ids["stockage"]) == []
+
+    # A new storage surface gets its point when it is inserted (trigger)
+    charger_mnt(cursor, 4)
+    cursor.execute(
+        """
+        INSERT INTO desimper.surfaces_projet
+            (fk_id_projet, fk_id_variante, surface_m, geom, fk_usages_surface, fk_revetements, est_stockage)
+        VALUES
+            (1, %s, 0, ST_Multi(ST_MakeEnvelope(0, 50, 20, 60, 2154)), 'PLA', 'EV', true)
+        RETURNING id
+        """,
+        (ids["variante"],),
+    )
+    (id_nouveau_stockage,) = fetch_one(cursor)
+    assert points_vigilance(cursor, id_nouveau_stockage) == [("PENTE_2_5", Decimal("4.00"), True)]
+
+    # Deleting the surface deletes its points
+    cursor.execute("DELETE FROM desimper.surfaces_projet WHERE id = %s", (id_nouveau_stockage,))
+    cursor.execute("SELECT count(*) FROM desimper.vigilance WHERE fk_id_surface = %s", (id_nouveau_stockage,))
+    assert fetch_one(cursor) == (0,)
+
+    # Unknown surface
+    cursor.execute("SELECT desimper.calculer_vigilance_pente(-1)")
+    (retour,) = fetch_one(cursor)
+    assert retour["status"] == "error"
+
+
+def test_vigilance_coef_concentration(initialized_database: psycopg.Connection):
+    """Compute the concentration coefficient vigilance point of a storage surface,
+    with the results of the rain method."""
+    cursor = initialized_database.cursor()
+    ids = creer_variante_avec_stockage(cursor)
+
+    # Cc = 3 (see the input data above): no point
+    assert points_vigilance(cursor, ids["stockage"]) == []
+
+    # Second asphalt surface of 30 x 10 = 300 m² after the first one, and "bassin d'apport"
+    # extended over both: A = 600 + 150 = 750 m², Cc = 750 / 150 = 5 > 4
+    cursor.execute(
+        """
+        INSERT INTO desimper.surfaces_projet
+            (fk_id_projet, fk_id_variante, surface_m, geom, fk_usages_surface, fk_revetements, est_stockage)
+        VALUES
+            (1, %s, 0, ST_Multi(ST_MakeEnvelope(45, 0, 75, 10, 2154)), 'CHA', 'EN', false)
+        """,
+        (ids["variante"],),
+    )
+    cursor.execute(
+        """
+        UPDATE desimper.bassins_apport
+        SET geom = ST_Multi(ST_MakeEnvelope(15, 0, 75, 10, 2154))
+        WHERE id = %s
+        """,
+        (ids["bassin"],),
+    )
+    assert points_vigilance(cursor, ids["stockage"]) == [("COEF_CONCENTRATION", Decimal("5.00"), True)]
+
+    # Computing the results again keeps a single point
+    cursor.execute("SELECT desimper.compute_storage_height(%s)", (ids["stockage"],))
+    assert points_vigilance(cursor, ids["stockage"]) == [("COEF_CONCENTRATION", Decimal("5.00"), True)]
+
+    # Without "bassin d'apport", the results are removed, and so is the point
+    cursor.execute("DELETE FROM desimper.bassins_apport WHERE id = %s", (ids["bassin"],))
+    assert resultats_pluie(cursor, ids["stockage"]) == []
+    assert points_vigilance(cursor, ids["stockage"]) == []

@@ -402,6 +402,93 @@ Paramètres : taille des mailles des flèches (m), espacement des départs des l
 Renvoie le nombre de flèches et de lignes enregistrées.';
 
 
+-- calculer_vigilance_pente(integer)
+CREATE FUNCTION desimper.calculer_vigilance_pente(id_surface integer) RETURNS json
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    -- From 2 to 5 %, the storage surface must be partitioned;
+    -- above 5 %, storing water is difficult without modifying the topography
+    seuil_pente_cloisonnement constant double precision := 2;
+    seuil_pente_forte constant double precision := 5;
+    surface record;
+    pente double precision;
+    code_vigilance text;
+BEGIN
+
+    -- Remove the previous slope points of the surface (also when there is no point anymore)
+    DELETE FROM desimper.vigilance AS v
+    WHERE v.fk_id_surface = id_surface
+    AND v.fk_vigilance IN ('PENTE_2_5', 'PENTE_SUP_5');
+
+    SELECT sp.geom, sp.est_stockage, sp.login
+    INTO surface
+    FROM desimper.surfaces_projet AS sp
+    WHERE sp.id = id_surface;
+
+    IF NOT FOUND THEN
+        RETURN json_build_object(
+            'status', 'error',
+            'message', 'La surface passée en paramètre n''existe pas'
+        );
+    END IF;
+
+    -- The rule only concerns the storage surfaces
+    IF NOT surface.est_stockage THEN
+        RETURN json_build_object(
+            'status', 'success',
+            'message', 'La surface n''est pas une surface de stockage'
+        );
+    END IF;
+
+    -- Slope under the storage surface: 90th percentile (default of hydro_pente())
+    pente = desimper.hydro_pente(surface.geom);
+
+    IF pente IS NULL THEN
+        RETURN json_build_object(
+            'status', 'success',
+            'message', 'Pas de MNT sous la surface de stockage'
+        );
+    END IF;
+
+    -- Type of vigilance point, from the strongest slope class to the weakest one
+    IF pente > seuil_pente_forte THEN
+        code_vigilance = 'PENTE_SUP_5';
+    ELSIF pente >= seuil_pente_cloisonnement THEN
+        code_vigilance = 'PENTE_2_5';
+    ELSE
+        code_vigilance = NULL;
+    END IF;
+
+    -- ST_PointOnSurface rather than ST_Centroid: the centroid of a L-shaped surface
+    -- may be outside the surface
+    IF code_vigilance IS NOT NULL THEN
+        INSERT INTO desimper.vigilance (fk_id_surface, fk_vigilance, valeur, geom, login)
+        VALUES (
+            id_surface,
+            code_vigilance,
+            round(pente::numeric, 2),
+            ST_Multi(ST_PointOnSurface(surface.geom)),
+            surface.login
+        );
+    END IF;
+
+    RETURN json_build_object(
+        'status', 'success',
+        'message', 'ok',
+        'pente', round(pente::numeric, 2),
+        'code_vigilance', code_vigilance
+    );
+
+END;
+$$;
+
+
+-- FUNCTION calculer_vigilance_pente(id_surface integer)
+COMMENT ON FUNCTION desimper.calculer_vigilance_pente(id_surface integer) IS 'Recalcule les points de vigilance de pente d''une surface de stockage, à partir de la pente sous la surface (centile 90, desimper.hydro_pente()) : PENTE_2_5 si elle est comprise entre 2 et 5 %, PENTE_SUP_5 si elle dépasse 5 %.
+Les anciens points de pente de la surface sont supprimés. Aucun point n''est créé si la surface n''est pas une surface de stockage ou s''il n''y a pas de MNT sous elle.';
+
+
 -- compute_storage_height(integer)
 CREATE FUNCTION desimper.compute_storage_height(id_surface_stockage integer) RETURNS json
     LANGUAGE plpgsql
@@ -631,6 +718,43 @@ $$;
 COMMENT ON FUNCTION desimper.creer_bassin_versant_corrige(id_projet integer) IS 'Crée le bassin versant corrigé (corrige = true) d''un projet en copiant son bassin versant automatique.
 Ne fait rien s''il existe déjà.
 Renvoie l''identifiant du bassin versant corrigé.';
+
+
+-- detecter_vigilance()
+CREATE FUNCTION desimper.detecter_vigilance() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+
+    IF TG_TABLE_NAME = 'surfaces_projet' THEN
+        -- The slope only changes with the geometry, and only concerns the storage surfaces.
+        -- A deleted surface loses its points by ON DELETE CASCADE: nothing to do.
+        IF TG_OP = 'UPDATE'
+            AND ST_Equals(NEW.geom, OLD.geom)
+            AND NEW.est_stockage = OLD.est_stockage
+        THEN
+            RETURN NULL;
+        END IF;
+
+        PERFORM desimper.calculer_vigilance_pente(NEW.id);
+
+    ELSIF TG_TABLE_NAME = 'resultats_pluie_surface_stockage' THEN
+        -- compute_storage_height() deletes then inserts the results of the storage surface:
+        -- the point is recomputed with them, and removed when the computation fails
+        IF TG_OP = 'DELETE' THEN
+            PERFORM desimper.lire_coef_concentration(OLD.fk_id_surface_stockage);
+        ELSE
+            PERFORM desimper.lire_coef_concentration(NEW.fk_id_surface_stockage);
+        END IF;
+    END IF;
+
+    RETURN NULL;
+END;
+$$;
+
+
+-- FUNCTION detecter_vigilance()
+COMMENT ON FUNCTION desimper.detecter_vigilance() IS 'Fonction trigger qui recalcule les points de vigilance d''une surface de stockage : la pente quand la géométrie de la surface ou son caractère de stockage change (desimper.calculer_vigilance_pente()), le coefficient de concentration quand les résultats de la méthode des pluies changent (desimper.lire_coef_concentration()).';
 
 
 -- dupliquer_variante(integer, text, text)
@@ -1297,6 +1421,72 @@ $$;
 COMMENT ON FUNCTION desimper.hydro_lignes_ecoulement(p_poly geometry, p_espacement double precision, p_marge double precision) IS 'Lignes d''écoulement tracées de cellule en cellule depuis des départs espacés de p_espacement mètres dans le polygone, jusqu''à la sortie du polygone élargi de p_marge mètres.';
 
 
+-- hydro_pente(geometry, double precision)
+CREATE FUNCTION desimper.hydro_pente(p_poly geometry, p_centile double precision DEFAULT 0.9) RETURNS double precision
+    LANGUAGE plpgsql STABLE
+    AS $$
+DECLARE
+    -- ST_Slope needs the 8 neighbours of a pixel: the DEM is read a little beyond the polygon,
+    -- otherwise the pixels along its edge would have no slope
+    marge_m constant double precision := 2;
+    zone_lecture geometry;
+    -- DEM around the polygon, its slope (in %), and the slope inside the polygon only
+    mnt_zone raster;
+    pente_zone raster;
+    pente_polygone raster;
+BEGIN
+
+    IF p_poly IS NULL OR ST_IsEmpty(p_poly) THEN
+        RETURN NULL;
+    END IF;
+
+    zone_lecture = ST_Buffer(p_poly, marge_m);
+
+    -- Clip the DEM tiles intersecting the reading zone and merge them
+    -- (a storage surface may lie across several tiles)
+    SELECT ST_Union(ST_Clip(t.rast, 1, zone_lecture, true))
+    INTO mnt_zone
+    FROM desimper.raster_mnt AS t
+    WHERE t.rast && zone_lecture
+    AND ST_Intersects(ST_ConvexHull(t.rast), zone_lecture);
+
+    -- No DEM under the polygon
+    IF mnt_zone IS NULL THEN
+        RETURN NULL;
+    END IF;
+
+    -- Slope of every pixel, in percent. The DEM is in metres in EPSG:2154:
+    -- horizontal and vertical units are the same, so the scale is 1.
+    pente_zone = ST_Slope(mnt_zone, 1, '32BF', 'PERCENT', 1.0, false);
+
+    -- Percentile of the slopes of the pixels whose centre is inside the polygon (nodata excluded).
+    -- Not the mean: it dilutes a steep part of the polygon (half at 10 %, half at 0 % gives 5 %),
+    -- whereas the steep part is the problem for a storage surface.
+    -- Not the maximum: a single pixel on a kerb, a low wall or a building edge has a very steep
+    -- slope in a 1 m DEM. With the 90th percentile, a slope must cover at least 10 % of the
+    -- polygon to be taken into account. p_centile = 1 gives the maximum.
+    pente_polygone = ST_Clip(pente_zone, 1, p_poly, true);
+    -- ST_Count first: ST_Quantile fails on a raster without any valid pixel
+    IF pente_polygone IS NOT NULL AND ST_Count(pente_polygone, 1, true) > 0 THEN
+        RETURN ST_Quantile(pente_polygone, 1, true, p_centile);
+    END IF;
+
+    -- Polygon smaller than a pixel: no pixel centre inside it,
+    -- use the slope of the pixel under a point inside the polygon
+    RETURN ST_Value(pente_zone, 1, ST_PointOnSurface(p_poly));
+
+END;
+$$;
+
+
+-- FUNCTION hydro_pente(p_poly geometry, p_centile double precision)
+COMMENT ON FUNCTION desimper.hydro_pente(p_poly geometry, p_centile double precision) IS 'Renvoie la pente (en %) sous un polygone : le centile p_centile (0.9 par défaut) des pentes des pixels du polygone, calculées avec ST_Slope sur le MNT de la table raster_mnt.
+Le centile 90 plutôt que la moyenne, qui diluerait une partie pentue du polygone, ou que le maximum, sensible aux pixels isolés : une pente doit couvrir au moins 10 % du polygone pour être prise en compte. p_centile = 1 donne le maximum.
+Le MNT est lu avec une marge de 2 m autour du polygone, pour que la pente des pixels du bord soit calculée avec leurs voisins.
+Si le polygone est plus petit qu''un pixel, renvoie la pente du pixel situé sous un point intérieur au polygone.
+Renvoie NULL s''il n''y a pas de MNT sous le polygone.';
+
+
 -- hydro_pixels(raster)
 CREATE FUNCTION desimper.hydro_pixels(r raster) RETURNS TABLE(id bigint, lig integer, col integer, val double precision)
     LANGUAGE plpgsql STABLE
@@ -1663,6 +1853,73 @@ COMMENT ON FUNCTION desimper.is_given_type(s text, t text) IS ' Teste si la vale
 Retourne vrai s''il est possible de caster la valeur dans le type donné attendu.
 Valeurs vides et NULL sont toujours considérées valides. 
 Si le type n''est pas supporté, la valeur est considérée invalide.';
+
+
+-- lire_coef_concentration(integer)
+CREATE FUNCTION desimper.lire_coef_concentration(id_surface integer) RETURNS json
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    seuil_coef_concentration constant numeric := 4;
+    coef_concentration_max numeric;
+    surface record;
+BEGIN
+
+    -- Remove the previous point of the surface (also when there is no point anymore)
+    DELETE FROM desimper.vigilance AS v
+    WHERE v.fk_id_surface = id_surface
+    AND v.fk_vigilance = 'COEF_CONCENTRATION';
+
+    -- The coefficient is the same for every return period (see compute_storage_height()):
+    -- MAX only gives one value
+    SELECT MAX(r.coef_concentration)
+    INTO coef_concentration_max
+    FROM desimper.resultats_pluie_surface_stockage AS r
+    WHERE r.fk_id_surface_stockage = id_surface;
+
+    IF coef_concentration_max IS NULL OR coef_concentration_max <= seuil_coef_concentration THEN
+        RETURN json_build_object(
+            'status', 'success',
+            'message', 'ok',
+            'coef_concentration', coef_concentration_max
+        );
+    END IF;
+
+    SELECT sp.geom, sp.login
+    INTO surface
+    FROM desimper.surfaces_projet AS sp
+    WHERE sp.id = id_surface;
+
+    -- The surface is being deleted (its results are deleted by ON DELETE CASCADE)
+    IF NOT FOUND THEN
+        RETURN json_build_object(
+            'status', 'error',
+            'message', 'La surface passée en paramètre n''existe pas'
+        );
+    END IF;
+
+    INSERT INTO desimper.vigilance (fk_id_surface, fk_vigilance, valeur, geom, login)
+    VALUES (
+        id_surface,
+        'COEF_CONCENTRATION',
+        coef_concentration_max,
+        ST_Multi(ST_PointOnSurface(surface.geom)),
+        surface.login
+    );
+
+    RETURN json_build_object(
+        'status', 'success',
+        'message', 'ok',
+        'coef_concentration', coef_concentration_max
+    );
+
+END;
+$$;
+
+
+-- FUNCTION lire_coef_concentration(id_surface integer)
+COMMENT ON FUNCTION desimper.lire_coef_concentration(id_surface integer) IS 'Lit le coefficient de concentration d''une surface de stockage dans resultats_pluie_surface_stockage, et recalcule son point de vigilance COEF_CONCENTRATION : un point est créé si le coefficient dépasse 4.
+Le point précédent de la surface est supprimé.';
 
 
 -- set_variantes_etat_initial()

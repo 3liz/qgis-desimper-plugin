@@ -67,6 +67,9 @@ TABLES_FOR_CURRENT_VERSION = sorted(
         "nomenclature_montana",
         "resultats_pluie_surface_stockage",
         "documentation",
+        "nomenclature_vigilance",
+        "vigilance",
+        "raster_mnt",
     ]
 )
 
@@ -76,6 +79,9 @@ def check_hydro_tables(cursor: psycopg.Cursor, schema: str):
     cursor.execute(f"SELECT count(*) FROM {schema}.hydro_codes_d8")
     assert cursor.fetchone() == (8,)
     cursor.execute(f"SELECT count(*) FROM {schema}.hydro_grille")
+    assert cursor.fetchone() == (0,)
+    # The DEM is imported separately, like the D8 raster
+    cursor.execute(f"SELECT count(*) FROM {schema}.raster_mnt")
     assert cursor.fetchone() == (0,)
 
 

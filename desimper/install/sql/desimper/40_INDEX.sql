@@ -125,6 +125,10 @@ CREATE INDEX lignes_ecoulement_geom_idx ON desimper.lignes_ecoulement USING gist
 CREATE INDEX projets_geom_idx ON desimper.projets USING gist (geom);
 
 
+-- raster_mnt_st_convexhull_idx
+CREATE INDEX raster_mnt_st_convexhull_idx ON desimper.raster_mnt USING gist (public.st_convexhull(rast));
+
+
 -- secteurs_hydrologiques_geom_idx
 CREATE INDEX secteurs_hydrologiques_geom_idx ON desimper.secteurs_hydrologiques USING gist (geom);
 
@@ -147,6 +151,14 @@ CREATE INDEX surfaces_projet_geom_idx ON desimper.surfaces_projet USING gist (ge
 
 -- variantes_fk_id_projet_etat_initial_idx
 CREATE UNIQUE INDEX variantes_fk_id_projet_etat_initial_idx ON desimper.variantes USING btree (fk_id_projet) WHERE etat_initial;
+
+
+-- vigilance_fk_id_surface_idx
+CREATE INDEX vigilance_fk_id_surface_idx ON desimper.vigilance USING btree (fk_id_surface);
+
+
+-- vigilance_geom_idx
+CREATE INDEX vigilance_geom_idx ON desimper.vigilance USING gist (geom);
 
 
 --

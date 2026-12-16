@@ -19,6 +19,14 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+-- resultats_pluie_surface_stockage detecter_vigilance
+CREATE TRIGGER detecter_vigilance AFTER INSERT OR DELETE ON desimper.resultats_pluie_surface_stockage FOR EACH ROW EXECUTE PROCEDURE desimper.detecter_vigilance();
+
+
+-- surfaces_projet detecter_vigilance
+CREATE TRIGGER detecter_vigilance AFTER INSERT OR UPDATE ON desimper.surfaces_projet FOR EACH ROW EXECUTE PROCEDURE desimper.detecter_vigilance();
+
+
 -- bassins_apport refresh_bassins_apport
 CREATE TRIGGER refresh_bassins_apport AFTER INSERT OR DELETE OR UPDATE ON desimper.bassins_apport FOR EACH ROW EXECUTE PROCEDURE desimper.trg_after_refresh_bassins_apport();
 

@@ -42,6 +42,11 @@ Paramètres : taille des mailles des flèches (m), espacement des départs des l
 Renvoie le nombre de flèches et de lignes enregistrées.';
 
 
+-- FUNCTION calculer_vigilance_pente(id_surface integer)
+COMMENT ON FUNCTION desimper.calculer_vigilance_pente(id_surface integer) IS 'Recalcule les points de vigilance de pente d''une surface de stockage, à partir de la pente sous la surface (centile 90, desimper.hydro_pente()) : PENTE_2_5 si elle est comprise entre 2 et 5 %, PENTE_SUP_5 si elle dépasse 5 %.
+Les anciens points de pente de la surface sont supprimés. Aucun point n''est créé si la surface n''est pas une surface de stockage ou s''il n''y a pas de MNT sous elle.';
+
+
 -- FUNCTION compute_storage_height(id_surface_stockage integer)
 COMMENT ON FUNCTION desimper.compute_storage_height(id_surface_stockage integer) IS 'Calcule par la méthode des pluies, pour chaque période de retour du secteur hydrologique du projet, la hauteur maximale à stocker (mm) sur une surface de stockage, et la durée de pluie (min) pour l''atteindre, et les enregistre dans la table resultats_pluie_surface_stockage.
 La surface active est la somme des surfaces actives de tous ses bassins d''apport (surface x coefficient de ruissellement), plus la surface de stockage elle-même avec un coefficient de 1.';
@@ -51,6 +56,10 @@ La surface active est la somme des surfaces actives de tous ses bassins d''appor
 COMMENT ON FUNCTION desimper.creer_bassin_versant_corrige(id_projet integer) IS 'Crée le bassin versant corrigé (corrige = true) d''un projet en copiant son bassin versant automatique.
 Ne fait rien s''il existe déjà.
 Renvoie l''identifiant du bassin versant corrigé.';
+
+
+-- FUNCTION detecter_vigilance()
+COMMENT ON FUNCTION desimper.detecter_vigilance() IS 'Fonction trigger qui recalcule les points de vigilance d''une surface de stockage : la pente quand la géométrie de la surface ou son caractère de stockage change (desimper.calculer_vigilance_pente()), le coefficient de concentration quand les résultats de la méthode des pluies changent (desimper.lire_coef_concentration()).';
 
 
 -- FUNCTION dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text)
@@ -96,6 +105,14 @@ COMMENT ON FUNCTION desimper.hydro_fleches_ecoulement(p_poly geometry, p_pas dou
 COMMENT ON FUNCTION desimper.hydro_lignes_ecoulement(p_poly geometry, p_espacement double precision, p_marge double precision) IS 'Lignes d''écoulement tracées de cellule en cellule depuis des départs espacés de p_espacement mètres dans le polygone, jusqu''à la sortie du polygone élargi de p_marge mètres.';
 
 
+-- FUNCTION hydro_pente(p_poly geometry, p_centile double precision)
+COMMENT ON FUNCTION desimper.hydro_pente(p_poly geometry, p_centile double precision) IS 'Renvoie la pente (en %) sous un polygone : le centile p_centile (0.9 par défaut) des pentes des pixels du polygone, calculées avec ST_Slope sur le MNT de la table raster_mnt.
+Le centile 90 plutôt que la moyenne, qui diluerait une partie pentue du polygone, ou que le maximum, sensible aux pixels isolés : une pente doit couvrir au moins 10 % du polygone pour être prise en compte. p_centile = 1 donne le maximum.
+Le MNT est lu avec une marge de 2 m autour du polygone, pour que la pente des pixels du bord soit calculée avec leurs voisins.
+Si le polygone est plus petit qu''un pixel, renvoie la pente du pixel situé sous un point intérieur au polygone.
+Renvoie NULL s''il n''y a pas de MNT sous le polygone.';
+
+
 -- FUNCTION hydro_pixels(r raster)
 COMMENT ON FUNCTION desimper.hydro_pixels(r raster) IS 'Pixels d''une tuile (ou d''un extrait de tuile) du raster D8, avec leur identifiant global de cellule (lig * ncols + col), leur ligne, leur colonne et leur valeur.';
 
@@ -113,6 +130,11 @@ COMMENT ON FUNCTION desimper.is_given_type(s text, t text) IS ' Teste si la vale
 Retourne vrai s''il est possible de caster la valeur dans le type donné attendu.
 Valeurs vides et NULL sont toujours considérées valides. 
 Si le type n''est pas supporté, la valeur est considérée invalide.';
+
+
+-- FUNCTION lire_coef_concentration(id_surface integer)
+COMMENT ON FUNCTION desimper.lire_coef_concentration(id_surface integer) IS 'Lit le coefficient de concentration d''une surface de stockage dans resultats_pluie_surface_stockage, et recalcule son point de vigilance COEF_CONCENTRATION : un point est créé si le coefficient dépasse 4.
+Le point précédent de la surface est supprimé.';
 
 
 -- FUNCTION set_variantes_etat_initial()
@@ -675,6 +697,26 @@ COMMENT ON COLUMN desimper.nomenclature_usages_surface.code IS 'Code de l''usage
 COMMENT ON COLUMN desimper.nomenclature_usages_surface.libelle IS 'libelle de l''usage de la surface';
 
 
+-- nomenclature_vigilance
+COMMENT ON TABLE desimper.nomenclature_vigilance IS 'Table des types de points de vigilance des surfaces de stockage';
+
+
+-- nomenclature_vigilance.id
+COMMENT ON COLUMN desimper.nomenclature_vigilance.id IS 'Identifiant du type de point de vigilance';
+
+
+-- nomenclature_vigilance.code
+COMMENT ON COLUMN desimper.nomenclature_vigilance.code IS 'Code du type de point de vigilance, utilisé par les fonctions de calcul';
+
+
+-- nomenclature_vigilance.libelle
+COMMENT ON COLUMN desimper.nomenclature_vigilance.libelle IS 'Libellé court du type de point de vigilance';
+
+
+-- nomenclature_vigilance.description
+COMMENT ON COLUMN desimper.nomenclature_vigilance.description IS 'Message affiché à l''utilisateur';
+
+
 -- projets
 COMMENT ON TABLE desimper.projets IS 'Table des projets';
 
@@ -721,6 +763,18 @@ COMMENT ON COLUMN desimper.projets.login IS 'Login de l''utilisateur qui a cré�
 
 -- projets.fk_id_secteur_hydrologique
 COMMENT ON COLUMN desimper.projets.fk_id_secteur_hydrologique IS 'Secteur hydrologique du projet (table secteurs_hydrologiques), qui détermine les coefficients de Montana utilisés. Calculé automatiquement à partir de la géométrie du projet';
+
+
+-- raster_mnt
+COMMENT ON TABLE desimper.raster_mnt IS 'MNT à 1 m (altitudes en m) pré-traité pour remplir les trous et supprimer les artefacts.';
+
+
+-- raster_mnt.rid
+COMMENT ON COLUMN desimper.raster_mnt.rid IS 'Identifiant de la tuile.';
+
+
+-- raster_mnt.rast
+COMMENT ON COLUMN desimper.raster_mnt.rast IS 'Tuile du MNT.';
 
 
 -- resultats_pluie_surface_stockage
@@ -885,6 +939,42 @@ COMMENT ON COLUMN desimper.variantes.hypothese_permeabilite IS 'Code de l''hypot
 
 -- variantes.permeabilite_utilisateur
 COMMENT ON COLUMN desimper.variantes.permeabilite_utilisateur IS 'Perméabilité du sol saisie par l''utilisateur (en m/s, strictement entre 0 et 1). Obligatoire quand hypothese_permeabilite vaut AUTRE, vide sinon. Elle est reportée dans la colonne permeabilite.';
+
+
+-- vigilance
+COMMENT ON TABLE desimper.vigilance IS 'Points de vigilance des surfaces de stockage, calculés automatiquement par des triggers (pente sous la surface, coefficient de concentration)';
+
+
+-- vigilance.id
+COMMENT ON COLUMN desimper.vigilance.id IS 'Identifiant du point de vigilance';
+
+
+-- vigilance.fk_id_surface
+COMMENT ON COLUMN desimper.vigilance.fk_id_surface IS 'Identifiant de la surface de stockage concernée';
+
+
+-- vigilance.fk_vigilance
+COMMENT ON COLUMN desimper.vigilance.fk_vigilance IS 'Code du type de point de vigilance (nomenclature_vigilance)';
+
+
+-- vigilance.valeur
+COMMENT ON COLUMN desimper.vigilance.valeur IS 'Valeur ayant déclenché le point de vigilance : pente sous la surface (centile 90, en %) ou coefficient de concentration';
+
+
+-- vigilance.geom
+COMMENT ON COLUMN desimper.vigilance.geom IS 'Point situé à l''intérieur de la surface de stockage';
+
+
+-- vigilance.cree_le
+COMMENT ON COLUMN desimper.vigilance.cree_le IS 'Date de création du point de vigilance';
+
+
+-- vigilance.modifie_le
+COMMENT ON COLUMN desimper.vigilance.modifie_le IS 'Date de modification du point de vigilance';
+
+
+-- vigilance.login
+COMMENT ON COLUMN desimper.vigilance.login IS 'Login de l''utilisateur de la surface de stockage';
 
 
 --
