@@ -98,15 +98,21 @@ export QGIS_IMAGE_TAG
 export UID=$(shell id -u)
 export GID=$(shell id -g)
 
+# The containers are always removed, even when the tests (or the installation
+# of the requirements) fail: otherwise a stopped container is left behind and may
+# break the next run (e.g. "network ... not found" once the network has been removed).
+# The exit code of the tests is kept and returned at the end.
 docker-test:
 		set -e; \
 		export DB_COMMAND=true; \
 		cd .docker; \
+		status=0; \
 		docker compose --profile=qgis up \
 		--quiet-pull \
 		--abort-on-container-exit \
-		--exit-code-from qgis; \
+		--exit-code-from qgis || status=$$?; \
 		docker compose --profile=qgis  down -v; \
+		exit $$status; \
 
 #
 # Doc
