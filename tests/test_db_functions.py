@@ -674,32 +674,34 @@ def test_hydro_pente(initialized_database: psycopg.Connection):
     """Compute the slope under a polygon from the DEM (90th percentile of the pixel slopes)."""
     cursor = initialized_database.cursor()
     stockage = "ST_MakeEnvelope(0, 0, 15, 10, 2154)"
+    # Schema and table of the DEM, passed to hydro_pente()
+    mnt = "'desimper', 'raster_mnt'"
 
     # No DEM: no slope
-    cursor.execute(f"SELECT desimper.hydro_pente({stockage})")
+    cursor.execute(f"SELECT desimper.hydro_pente({stockage}, {mnt})")
     assert fetch_one(cursor) == (None,)
 
     # Inclined planes: the slope is the same everywhere, even across the tile limit
     for pente in (0, 3, 8):
         charger_mnt(cursor, pente)
-        cursor.execute(f"SELECT desimper.hydro_pente({stockage})")
+        cursor.execute(f"SELECT desimper.hydro_pente({stockage}, {mnt})")
         (resultat,) = fetch_one(cursor)
         assert resultat == pytest.approx(pente, abs=0.01)
 
     # Polygon smaller than a pixel: slope of the pixel under it
-    cursor.execute("SELECT desimper.hydro_pente(ST_MakeEnvelope(1.1, 1.1, 1.4, 1.4, 2154))")
+    cursor.execute(f"SELECT desimper.hydro_pente(ST_MakeEnvelope(1.1, 1.1, 1.4, 1.4, 2154), {mnt})")
     (resultat,) = fetch_one(cursor)
     assert resultat == pytest.approx(8, abs=0.01)
 
     # Polygon outside the DEM
-    cursor.execute("SELECT desimper.hydro_pente(ST_MakeEnvelope(1000, 1000, 1010, 1010, 2154))")
+    cursor.execute(f"SELECT desimper.hydro_pente(ST_MakeEnvelope(1000, 1000, 1010, 1010, 2154), {mnt})")
     assert fetch_one(cursor) == (None,)
 
     # Flat western half (columns 51 to 57), 10 % slope on the eastern half (columns 59 to 65),
     # 5 % on the column 58 in between. The mean would be about 5 %: the 90th percentile
     # gives the slope of the steep half, which is the problem for a storage surface.
     charger_mnt_expression(cursor, "GREATEST([rast.x] - 58, 0) * 0.1")
-    cursor.execute(f"SELECT desimper.hydro_pente({stockage})")
+    cursor.execute(f"SELECT desimper.hydro_pente({stockage}, {mnt})")
     (resultat,) = fetch_one(cursor)
     assert resultat == pytest.approx(10, abs=0.01)
 
@@ -707,10 +709,10 @@ def test_hydro_pente(initialized_database: psycopg.Connection):
     # a kerb...): only its 8 neighbours are steep, about 5 % of the 150 pixels of the polygon.
     # The 90th percentile ignores them, the maximum (p_centile = 1) does not.
     charger_mnt_expression(cursor, "CASE WHEN [rast.x] = 58 AND [rast.y] = 145 THEN 1 ELSE 0 END")
-    cursor.execute(f"SELECT desimper.hydro_pente({stockage})")
+    cursor.execute(f"SELECT desimper.hydro_pente({stockage}, {mnt})")
     (resultat,) = fetch_one(cursor)
     assert resultat == pytest.approx(0, abs=0.01)
-    cursor.execute(f"SELECT desimper.hydro_pente({stockage}, 1)")
+    cursor.execute(f"SELECT desimper.hydro_pente({stockage}, {mnt}, 1)")
     (resultat,) = fetch_one(cursor)
     assert resultat > 5
 

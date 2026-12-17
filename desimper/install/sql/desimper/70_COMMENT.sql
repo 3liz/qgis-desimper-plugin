@@ -105,8 +105,8 @@ COMMENT ON FUNCTION desimper.hydro_fleches_ecoulement(p_poly geometry, p_pas dou
 COMMENT ON FUNCTION desimper.hydro_lignes_ecoulement(p_poly geometry, p_espacement double precision, p_marge double precision) IS 'Lignes d''écoulement tracées de cellule en cellule depuis des départs espacés de p_espacement mètres dans le polygone, jusqu''à la sortie du polygone élargi de p_marge mètres.';
 
 
--- FUNCTION hydro_pente(p_poly geometry, p_centile double precision)
-COMMENT ON FUNCTION desimper.hydro_pente(p_poly geometry, p_centile double precision) IS 'Renvoie la pente (en %) sous un polygone : le centile p_centile (0.9 par défaut) des pentes des pixels du polygone, calculées avec ST_Slope sur le MNT de la table raster_mnt.
+-- FUNCTION hydro_pente(p_poly geometry, schema_mnt text, table_mnt text, p_centile double precision)
+COMMENT ON FUNCTION desimper.hydro_pente(p_poly geometry, schema_mnt text, table_mnt text, p_centile double precision) IS 'Renvoie la pente (en %) sous un polygone : le centile p_centile (0.9 par défaut) des pentes des pixels du polygone, calculées avec ST_Slope sur le MNT de la table schema_mnt.table_mnt passée en paramètre.
 Le centile 90 plutôt que la moyenne, qui diluerait une partie pentue du polygone, ou que le maximum, sensible aux pixels isolés : une pente doit couvrir au moins 10 % du polygone pour être prise en compte. p_centile = 1 donne le maximum.
 Le MNT est lu avec une marge de 2 m autour du polygone, pour que la pente des pixels du bord soit calculée avec leurs voisins.
 Si le polygone est plus petit qu''un pixel, renvoie la pente du pixel situé sous un point intérieur au polygone.

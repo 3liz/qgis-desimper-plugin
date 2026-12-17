@@ -98,8 +98,8 @@ COMMENT ON COLUMN desimper.raster_mnt.rast IS 'Tuile du MNT.';
 
 
 -- 4. Slope under a polygon
--- hydro_pente(geometry, double precision)
-CREATE OR REPLACE FUNCTION desimper.hydro_pente(p_poly geometry, p_centile double precision DEFAULT 0.9) RETURNS double precision
+-- hydro_pente(geometry, text, text, double precision)
+CREATE OR REPLACE FUNCTION desimper.hydro_pente(p_poly geometry, schema_mnt text, table_mnt text, p_centile double precision DEFAULT 0.9) RETURNS double precision
     LANGUAGE plpgsql STABLE
     AS $$
 DECLARE
@@ -120,12 +120,15 @@ BEGIN
     zone_lecture = ST_Buffer(p_poly, marge_m);
 
     -- Clip the DEM tiles intersecting the reading zone and merge them
-    -- (a storage surface may lie across several tiles)
-    SELECT ST_Union(ST_Clip(t.rast, 1, zone_lecture, true))
+    EXECUTE format(
+        'SELECT ST_Union(ST_Clip(t.rast, 1, $1, true))
+        FROM %I.%I AS t
+        WHERE t.rast && $1
+        AND ST_Intersects(ST_ConvexHull(t.rast), $1)',
+        schema_mnt, table_mnt
+    )
     INTO mnt_zone
-    FROM desimper.raster_mnt AS t
-    WHERE t.rast && zone_lecture
-    AND ST_Intersects(ST_ConvexHull(t.rast), zone_lecture);
+    USING zone_lecture;
 
     -- No DEM under the polygon
     IF mnt_zone IS NULL THEN
@@ -155,7 +158,7 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION desimper.hydro_pente(p_poly geometry, p_centile double precision) IS 'Renvoie la pente (en %) sous un polygone : le centile p_centile (0.9 par défaut) des pentes des pixels du polygone, calculées avec ST_Slope sur le MNT de la table raster_mnt.
+COMMENT ON FUNCTION desimper.hydro_pente(p_poly geometry, schema_mnt text, table_mnt text, p_centile double precision) IS 'Renvoie la pente (en %) sous un polygone : le centile p_centile (0.9 par défaut) des pentes des pixels du polygone, calculées avec ST_Slope sur le MNT de la table schema_mnt.table_mnt passée en paramètre.
 Le centile 90 plutôt que la moyenne, qui diluerait une partie pentue du polygone, ou que le maximum, sensible aux pixels isolés : une pente doit couvrir au moins 10 % du polygone pour être prise en compte. p_centile = 1 donne le maximum.
 Le MNT est lu avec une marge de 2 m autour du polygone, pour que la pente des pixels du bord soit calculée avec leurs voisins.
 Si le polygone est plus petit qu''un pixel, renvoie la pente du pixel situé sous un point intérieur au polygone.
@@ -203,7 +206,7 @@ BEGIN
     END IF;
 
     -- Slope under the storage surface: 90th percentile (default of hydro_pente())
-    pente = desimper.hydro_pente(surface.geom);
+    pente = desimper.hydro_pente(surface.geom, 'desimper', 'raster_mnt');
 
     IF pente IS NULL THEN
         RETURN json_build_object(
