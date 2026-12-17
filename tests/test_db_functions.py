@@ -653,10 +653,13 @@ def charger_mnt(cursor: psycopg.Cursor, pente: float):
 
 
 def points_vigilance(cursor: psycopg.Cursor, id_surface: int) -> list[tuple[Any, ...]]:
-    """Return (code, valeur, point inside the surface) of the vigilance points of a surface."""
+    """Return (code, valeur, point inside the surface, variant) of the vigilance points of a surface.
+
+    The variant (fk_id_variante) is copied from the surface: Lizmap filters the points with it.
+    """
     cursor.execute(
         """
-        SELECT v.fk_vigilance, v.valeur, ST_Within(v.geom, sp.geom)
+        SELECT v.fk_vigilance, v.valeur, ST_Within(v.geom, sp.geom), v.fk_id_variante
         FROM desimper.vigilance AS v
         JOIN desimper.surfaces_projet AS sp ON sp.id = v.fk_id_surface
         WHERE v.fk_id_surface = %s
@@ -716,6 +719,8 @@ def test_vigilance_pente(initialized_database: psycopg.Connection):
     """Compute the slope vigilance points of a storage surface."""
     cursor = initialized_database.cursor()
     ids = creer_variante_avec_stockage(cursor)
+    # Variant expected in the vigilance points of the surfaces
+    variante = ids["variante"]
 
     # No DEM: no point, and no error
     assert points_vigilance(cursor, ids["stockage"]) == []
@@ -729,12 +734,12 @@ def test_vigilance_pente(initialized_database: psycopg.Connection):
     cursor.execute("SELECT desimper.calculer_vigilance_pente(%s)", (ids["stockage"],))
     (retour,) = fetch_one(cursor)
     assert retour["code_vigilance"] == "PENTE_2_5"
-    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_2_5", Decimal("3.00"), True)]
+    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_2_5", Decimal("3.00"), True, variante)]
 
     # Slope above 5 %: the previous point is replaced
     charger_mnt(cursor, 8)
     cursor.execute("SELECT desimper.calculer_vigilance_pente(%s)", (ids["stockage"],))
-    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_SUP_5", Decimal("8.00"), True)]
+    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_SUP_5", Decimal("8.00"), True, variante)]
 
     # The surface which is not a storage surface: no point (trigger)
     cursor.execute(
@@ -748,7 +753,7 @@ def test_vigilance_pente(initialized_database: psycopg.Connection):
         "UPDATE desimper.surfaces_projet SET est_stockage = true WHERE id = %s",
         (ids["stockage"],),
     )
-    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_SUP_5", Decimal("8.00"), True)]
+    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_SUP_5", Decimal("8.00"), True, variante)]
 
     # The asphalt surface is not a storage surface: no point
     cursor.execute("SELECT desimper.calculer_vigilance_pente(%s)", (ids["enrobe"],))
@@ -758,7 +763,7 @@ def test_vigilance_pente(initialized_database: psycopg.Connection):
     # (the mean, about 5 %, would only have given PENTE_2_5)
     charger_mnt_expression(cursor, "GREATEST([rast.x] - 58, 0) * 0.1")
     cursor.execute("SELECT desimper.calculer_vigilance_pente(%s)", (ids["stockage"],))
-    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_SUP_5", Decimal("10.00"), True)]
+    assert points_vigilance(cursor, ids["stockage"]) == [("PENTE_SUP_5", Decimal("10.00"), True, variante)]
 
     # Flat ground: no point
     charger_mnt(cursor, 0)
@@ -778,7 +783,7 @@ def test_vigilance_pente(initialized_database: psycopg.Connection):
         (ids["variante"],),
     )
     (id_nouveau_stockage,) = fetch_one(cursor)
-    assert points_vigilance(cursor, id_nouveau_stockage) == [("PENTE_2_5", Decimal("4.00"), True)]
+    assert points_vigilance(cursor, id_nouveau_stockage) == [("PENTE_2_5", Decimal("4.00"), True, variante)]
 
     # Deleting the surface deletes its points
     cursor.execute("DELETE FROM desimper.surfaces_projet WHERE id = %s", (id_nouveau_stockage,))
@@ -796,6 +801,8 @@ def test_vigilance_coef_concentration(initialized_database: psycopg.Connection):
     with the results of the rain method."""
     cursor = initialized_database.cursor()
     ids = creer_variante_avec_stockage(cursor)
+    # Variant expected in the vigilance points of the surfaces
+    variante = ids["variante"]
 
     # Cc = 3 (see the input data above): no point
     assert points_vigilance(cursor, ids["stockage"]) == []
@@ -819,11 +826,13 @@ def test_vigilance_coef_concentration(initialized_database: psycopg.Connection):
         """,
         (ids["bassin"],),
     )
-    assert points_vigilance(cursor, ids["stockage"]) == [("COEF_CONCENTRATION", Decimal("5.00"), True)]
+    # Expected point: Cc = 5, in the variant of the storage surface
+    point_cc = ("COEF_CONCENTRATION", Decimal("5.00"), True, variante)
+    assert points_vigilance(cursor, ids["stockage"]) == [point_cc]
 
     # Computing the results again keeps a single point
     cursor.execute("SELECT desimper.compute_storage_height(%s)", (ids["stockage"],))
-    assert points_vigilance(cursor, ids["stockage"]) == [("COEF_CONCENTRATION", Decimal("5.00"), True)]
+    assert points_vigilance(cursor, ids["stockage"]) == [point_cc]
 
     # Without "bassin d'apport", the results are removed, and so is the point
     cursor.execute("DELETE FROM desimper.bassins_apport WHERE id = %s", (ids["bassin"],))

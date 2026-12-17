@@ -977,6 +977,10 @@ COMMENT ON COLUMN desimper.vigilance.modifie_le IS 'Date de modification du poin
 COMMENT ON COLUMN desimper.vigilance.login IS 'Login de l''utilisateur de la surface de stockage';
 
 
+-- vigilance.fk_id_variante
+COMMENT ON COLUMN desimper.vigilance.fk_id_variante IS 'Identifiant de la variante de la surface de stockage (copié de la surface, pour filtrer les points par variante dans Lizmap)';
+
+
 --
 -- PostgreSQL database dump complete
 --

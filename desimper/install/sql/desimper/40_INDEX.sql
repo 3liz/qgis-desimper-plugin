@@ -157,6 +157,10 @@ CREATE UNIQUE INDEX variantes_fk_id_projet_etat_initial_idx ON desimper.variante
 CREATE INDEX vigilance_fk_id_surface_idx ON desimper.vigilance USING btree (fk_id_surface);
 
 
+-- vigilance_fk_id_variante_idx
+CREATE INDEX vigilance_fk_id_variante_idx ON desimper.vigilance USING btree (fk_id_variante);
+
+
 -- vigilance_geom_idx
 CREATE INDEX vigilance_geom_idx ON desimper.vigilance USING gist (geom);
 

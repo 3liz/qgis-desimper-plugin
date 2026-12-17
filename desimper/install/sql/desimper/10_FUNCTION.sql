@@ -421,7 +421,7 @@ BEGIN
     WHERE v.fk_id_surface = id_surface
     AND v.fk_vigilance IN ('PENTE_2_5', 'PENTE_SUP_5');
 
-    SELECT sp.geom, sp.est_stockage, sp.login
+    SELECT sp.geom, sp.est_stockage, sp.login, sp.fk_id_variante
     INTO surface
     FROM desimper.surfaces_projet AS sp
     WHERE sp.id = id_surface;
@@ -463,9 +463,10 @@ BEGIN
     -- ST_PointOnSurface rather than ST_Centroid: the centroid of a L-shaped surface
     -- may be outside the surface
     IF code_vigilance IS NOT NULL THEN
-        INSERT INTO desimper.vigilance (fk_id_surface, fk_vigilance, valeur, geom, login)
+        INSERT INTO desimper.vigilance (fk_id_surface, fk_id_variante, fk_vigilance, valeur, geom, login)
         VALUES (
             id_surface,
+            surface.fk_id_variante,
             code_vigilance,
             round(pente::numeric, 2),
             ST_Multi(ST_PointOnSurface(surface.geom)),
@@ -1885,7 +1886,7 @@ BEGIN
         );
     END IF;
 
-    SELECT sp.geom, sp.login
+    SELECT sp.geom, sp.login, sp.fk_id_variante
     INTO surface
     FROM desimper.surfaces_projet AS sp
     WHERE sp.id = id_surface;
@@ -1898,9 +1899,10 @@ BEGIN
         );
     END IF;
 
-    INSERT INTO desimper.vigilance (fk_id_surface, fk_vigilance, valeur, geom, login)
+    INSERT INTO desimper.vigilance (fk_id_surface, fk_id_variante, fk_vigilance, valeur, geom, login)
     VALUES (
         id_surface,
+        surface.fk_id_variante,
         'COEF_CONCENTRATION',
         coef_concentration_max,
         ST_Multi(ST_PointOnSurface(surface.geom)),

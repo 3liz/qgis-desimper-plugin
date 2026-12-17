@@ -64,6 +64,25 @@ COMMENT ON COLUMN desimper.vigilance.cree_le IS 'Date de création du point de v
 COMMENT ON COLUMN desimper.vigilance.modifie_le IS 'Date de modification du point de vigilance';
 COMMENT ON COLUMN desimper.vigilance.login IS 'Login de l''utilisateur de la surface de stockage';
 
+-- Variant of the storage surface, copied in the vigilance points so that Lizmap can filter them
+-- like the surfaces ("fk_id_variante" = X): the FILTER parameter of QGIS Server accepts
+-- no function, so no join to the surface.
+ALTER TABLE desimper.vigilance
+    ADD COLUMN IF NOT EXISTS fk_id_variante integer REFERENCES desimper.variantes(id) ON DELETE CASCADE;
+
+-- Fill the column for the existing points, before making it mandatory
+UPDATE desimper.vigilance AS v
+SET fk_id_variante = sp.fk_id_variante
+FROM desimper.surfaces_projet AS sp
+WHERE sp.id = v.fk_id_surface
+AND v.fk_id_variante IS NULL;
+
+ALTER TABLE desimper.vigilance ALTER COLUMN fk_id_variante SET NOT NULL;
+
+CREATE INDEX IF NOT EXISTS vigilance_fk_id_variante_idx ON desimper.vigilance (fk_id_variante);
+
+COMMENT ON COLUMN desimper.vigilance.fk_id_variante IS 'Identifiant de la variante de la surface de stockage (copié de la surface, pour filtrer les points par variante dans Lizmap)';
+
 
 -- 3. Digital elevation model (DEM)
 CREATE TABLE IF NOT EXISTS desimper.raster_mnt (
@@ -163,7 +182,7 @@ BEGIN
     WHERE v.fk_id_surface = id_surface
     AND v.fk_vigilance IN ('PENTE_2_5', 'PENTE_SUP_5');
 
-    SELECT sp.geom, sp.est_stockage, sp.login
+    SELECT sp.geom, sp.est_stockage, sp.login, sp.fk_id_variante
     INTO surface
     FROM desimper.surfaces_projet AS sp
     WHERE sp.id = id_surface;
@@ -205,9 +224,10 @@ BEGIN
     -- ST_PointOnSurface rather than ST_Centroid: the centroid of a L-shaped surface
     -- may be outside the surface
     IF code_vigilance IS NOT NULL THEN
-        INSERT INTO desimper.vigilance (fk_id_surface, fk_vigilance, valeur, geom, login)
+        INSERT INTO desimper.vigilance (fk_id_surface, fk_id_variante, fk_vigilance, valeur, geom, login)
         VALUES (
             id_surface,
+            surface.fk_id_variante,
             code_vigilance,
             round(pente::numeric, 2),
             ST_Multi(ST_PointOnSurface(surface.geom)),
@@ -261,7 +281,7 @@ BEGIN
         );
     END IF;
 
-    SELECT sp.geom, sp.login
+    SELECT sp.geom, sp.login, sp.fk_id_variante
     INTO surface
     FROM desimper.surfaces_projet AS sp
     WHERE sp.id = id_surface;
@@ -274,9 +294,10 @@ BEGIN
         );
     END IF;
 
-    INSERT INTO desimper.vigilance (fk_id_surface, fk_vigilance, valeur, geom, login)
+    INSERT INTO desimper.vigilance (fk_id_surface, fk_id_variante, fk_vigilance, valeur, geom, login)
     VALUES (
         id_surface,
+        surface.fk_id_variante,
         'COEF_CONCENTRATION',
         coef_concentration_max,
         ST_Multi(ST_PointOnSurface(surface.geom)),

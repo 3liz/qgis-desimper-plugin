@@ -366,6 +366,11 @@ ALTER TABLE ONLY desimper.vigilance
     ADD CONSTRAINT vigilance_fk_id_surface_fkey FOREIGN KEY (fk_id_surface) REFERENCES desimper.surfaces_projet(id) ON DELETE CASCADE;
 
 
+-- vigilance vigilance_fk_id_variante_fkey
+ALTER TABLE ONLY desimper.vigilance
+    ADD CONSTRAINT vigilance_fk_id_variante_fkey FOREIGN KEY (fk_id_variante) REFERENCES desimper.variantes(id) ON DELETE CASCADE;
+
+
 -- vigilance vigilance_fk_vigilance_fkey
 ALTER TABLE ONLY desimper.vigilance
     ADD CONSTRAINT vigilance_fk_vigilance_fkey FOREIGN KEY (fk_vigilance) REFERENCES desimper.nomenclature_vigilance(code);

@@ -757,7 +757,8 @@ CREATE TABLE desimper.vigilance (
     geom geometry(MultiPoint,2154) NOT NULL,
     cree_le timestamp without time zone DEFAULT (now())::timestamp(0) without time zone,
     modifie_le timestamp without time zone DEFAULT (now())::timestamp(0) without time zone,
-    login text
+    login text,
+    fk_id_variante integer NOT NULL
 );
 
 
