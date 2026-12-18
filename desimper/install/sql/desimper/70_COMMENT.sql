@@ -373,18 +373,6 @@ COMMENT ON COLUMN desimper.hydro_codes_d8.dl IS 'Décalage en ligne vers la cell
 COMMENT ON COLUMN desimper.hydro_codes_d8.dc IS 'Décalage en colonne vers la cellule aval (positif vers la droite).';
 
 
--- hydro_d8_raster
-COMMENT ON TABLE desimper.hydro_d8_raster IS 'Directions d''écoulement D8 à 1 m (codes TauDEM), en tuiles. Chargées avec raster2pgsql -a.';
-
-
--- hydro_d8_raster.rid
-COMMENT ON COLUMN desimper.hydro_d8_raster.rid IS 'Identifiant de la tuile.';
-
-
--- hydro_d8_raster.rast
-COMMENT ON COLUMN desimper.hydro_d8_raster.rast IS 'Tuile du raster des directions D8.';
-
-
 -- hydro_grille
 COMMENT ON TABLE desimper.hydro_grille IS 'Grille du raster des directions D8 (une seule ligne). Une cellule a pour identifiant global lig * ncols + col. Ne doit jamais être recalculée en production : les identifiants de cellule stockés dans hydro_noeuds en dépendent.';
 
@@ -763,6 +751,18 @@ COMMENT ON COLUMN desimper.projets.login IS 'Login de l''utilisateur qui a cré�
 
 -- projets.fk_id_secteur_hydrologique
 COMMENT ON COLUMN desimper.projets.fk_id_secteur_hydrologique IS 'Secteur hydrologique du projet (table secteurs_hydrologiques), qui détermine les coefficients de Montana utilisés. Calculé automatiquement à partir de la géométrie du projet';
+
+
+-- raster_d8
+COMMENT ON TABLE desimper.raster_d8 IS 'Directions d''écoulement D8 à 1 m (codes TauDEM), en tuiles. Chargées avec raster2pgsql -a.';
+
+
+-- raster_d8.rid
+COMMENT ON COLUMN desimper.raster_d8.rid IS 'Identifiant de la tuile.';
+
+
+-- raster_d8.rast
+COMMENT ON COLUMN desimper.raster_d8.rast IS 'Tuile du raster des directions D8.';
 
 
 -- raster_mnt

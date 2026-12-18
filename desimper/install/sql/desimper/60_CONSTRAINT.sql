@@ -71,11 +71,6 @@ ALTER TABLE ONLY desimper.hydro_codes_d8
     ADD CONSTRAINT hydro_codes_d8_pkey PRIMARY KEY (code);
 
 
--- hydro_d8_raster hydro_d8_raster_pkey
-ALTER TABLE ONLY desimper.hydro_d8_raster
-    ADD CONSTRAINT hydro_d8_raster_pkey PRIMARY KEY (rid);
-
-
 -- hydro_noeuds hydro_noeuds_pkey
 ALTER TABLE ONLY desimper.hydro_noeuds
     ADD CONSTRAINT hydro_noeuds_pkey PRIMARY KEY (id);
@@ -219,6 +214,11 @@ ALTER TABLE ONLY desimper.projets
 -- projets projets_pkey
 ALTER TABLE ONLY desimper.projets
     ADD CONSTRAINT projets_pkey PRIMARY KEY (id);
+
+
+-- raster_d8 raster_d8_pkey
+ALTER TABLE ONLY desimper.raster_d8
+    ADD CONSTRAINT raster_d8_pkey PRIMARY KEY (rid);
 
 
 -- raster_mnt raster_mnt_pkey

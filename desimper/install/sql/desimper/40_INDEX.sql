@@ -93,10 +93,6 @@ CREATE INDEX fleches_ecoulement_geom_idx ON desimper.fleches_ecoulement USING gi
 CREATE INDEX hydro_bv_amont_geom_idx ON desimper.hydro_bv_amont USING gist (geom);
 
 
--- hydro_d8_raster_st_convexhull_idx
-CREATE INDEX hydro_d8_raster_st_convexhull_idx ON desimper.hydro_d8_raster USING gist (public.st_convexhull(rast));
-
-
 -- hydro_noeuds_ds_idx
 CREATE INDEX hydro_noeuds_ds_idx ON desimper.hydro_noeuds USING btree (ds);
 
@@ -123,6 +119,10 @@ CREATE INDEX lignes_ecoulement_geom_idx ON desimper.lignes_ecoulement USING gist
 
 -- projets_geom_idx
 CREATE INDEX projets_geom_idx ON desimper.projets USING gist (geom);
+
+
+-- raster_d8_st_convexhull_idx
+CREATE INDEX raster_d8_st_convexhull_idx ON desimper.raster_d8 USING gist (public.st_convexhull(rast));
 
 
 -- raster_mnt_st_convexhull_idx

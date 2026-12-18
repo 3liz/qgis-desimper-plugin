@@ -1072,7 +1072,7 @@ BEGIN
                      AND px.col + c.dc BETWEEN 0 AND g.ncols - 1
                     THEN px.id + c.dl * g.ncols + c.dc
                END AS down_id
-        FROM desimper.hydro_d8_raster t
+        FROM desimper.raster_d8 t
         CROSS JOIN LATERAL desimper.hydro_pixels(ST_Clip(t.rast, 1, v_elem, true)) px
         LEFT JOIN desimper.hydro_codes_d8 c ON c.code = px.val::int
         WHERE t.rast && v_elem
@@ -1187,7 +1187,7 @@ BEGIN
                  AND px.col + c.dc BETWEEN 0 AND g.ncols - 1
                 THEN px.id + c.dl * g.ncols + c.dc
            END AS down_id
-    FROM desimper.hydro_d8_raster t
+    FROM desimper.raster_d8 t
     CROSS JOIN LATERAL desimper.hydro_pixels(ST_Clip(t.rast, 1, p_poly, true)) px
     LEFT JOIN desimper.hydro_codes_d8 c ON c.code = px.val::int
     WHERE t.rast && p_poly
@@ -1344,7 +1344,7 @@ CREATE FUNCTION desimper.hydro_fleches_ecoulement(p_poly geometry, p_pas double 
                c.dc / sqrt(c.dl^2 + c.dc^2)  AS vx,     -- vers l'est
                -c.dl / sqrt(c.dl^2 + c.dc^2) AS vy      -- vers le nord
         FROM z
-        CROSS JOIN desimper.hydro_d8_raster t
+        CROSS JOIN desimper.raster_d8 t
         CROSS JOIN LATERAL desimper.hydro_pixels(ST_Clip(t.rast, 1, z.poly, true)) px
         JOIN desimper.hydro_codes_d8 c ON c.code = px.val::int
         WHERE t.rast && z.poly
@@ -1392,7 +1392,7 @@ CREATE FUNCTION desimper.hydro_lignes_ecoulement(p_poly geometry, p_espacement d
                                            g.y0 + (px.lig + 0.5) * g.sy), g.srid)) AS dedans
         FROM zone
         CROSS JOIN g
-        CROSS JOIN desimper.hydro_d8_raster t
+        CROSS JOIN desimper.raster_d8 t
         CROSS JOIN LATERAL desimper.hydro_pixels(ST_Clip(t.rast, 1, zone.zp, true)) px
         LEFT JOIN desimper.hydro_codes_d8 c ON c.code = px.val::int
         WHERE t.rast && zone.zp
@@ -1545,7 +1545,7 @@ BEGIN
                  AND px.col + c.dc BETWEEN 0 AND g.ncols - 1
                 THEN px.id + c.dl * g.ncols + c.dc
            END AS down_id
-    FROM desimper.hydro_d8_raster t
+    FROM desimper.raster_d8 t
     CROSS JOIN LATERAL desimper.hydro_pixels(ST_Clip(t.rast, 1, p_zone, true)) px
     LEFT JOIN desimper.hydro_codes_d8 c ON c.code = px.val::int
     WHERE t.rast && p_zone

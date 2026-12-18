@@ -65,7 +65,7 @@ HYDRO_DATA_SQL = """
     INSERT INTO desimper.hydro_grille (x0, y0, sx, sy, srid, ncols)
     VALUES (-150, 350, 1, -1, 2154, 500);
 
-    INSERT INTO desimper.hydro_d8_raster (rast)
+    INSERT INTO desimper.raster_d8 (rast)
     SELECT ST_Tile(
         ST_AddBand(
             ST_MakeEmptyRaster(500, 500, -150, 350, 1, -1, 0, 0, 2154),
@@ -78,7 +78,7 @@ HYDRO_DATA_SQL = """
     VALUES (1, 1, ST_Multi(ST_MakeEnvelope(-150, -150, 350, 350, 2154)), false);
 """
 
-HYDRO_TABLES = "desimper.hydro_grille, desimper.hydro_d8_raster, desimper.hydro_noeuds"
+HYDRO_TABLES = "desimper.hydro_grille, desimper.raster_d8, desimper.hydro_noeuds"
 
 
 def load_hydro_data(cursor: psycopg.Cursor):

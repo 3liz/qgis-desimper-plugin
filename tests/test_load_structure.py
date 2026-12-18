@@ -56,7 +56,7 @@ TABLES_FOR_CURRENT_VERSION = sorted(
         "lignes_ecoulement",
         "hydro_bv_amont",
         "hydro_codes_d8",
-        "hydro_d8_raster",
+        "raster_d8",
         "hydro_grille",
         "hydro_noeuds",
         "hydro_troncons",
