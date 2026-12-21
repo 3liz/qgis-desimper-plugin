@@ -21,6 +21,11 @@ SET row_security = off;
 
 SET default_tablespace = '';
 
+-- bassins_apport_externes bassins_apport_externes_pkey
+ALTER TABLE ONLY desimper.bassins_apport_externes
+    ADD CONSTRAINT bassins_apport_externes_pkey PRIMARY KEY (id);
+
+
 -- bassins_apport bassins_apport_pkey
 ALTER TABLE ONLY desimper.bassins_apport
     ADD CONSTRAINT bassins_apport_pkey PRIMARY KEY (id);
@@ -264,6 +269,16 @@ ALTER TABLE ONLY desimper.variantes
 -- vigilance vigilance_pkey
 ALTER TABLE ONLY desimper.vigilance
     ADD CONSTRAINT vigilance_pkey PRIMARY KEY (id);
+
+
+-- bassins_apport_externes bassins_apport_externes_fk_id_surface_fkey
+ALTER TABLE ONLY desimper.bassins_apport_externes
+    ADD CONSTRAINT bassins_apport_externes_fk_id_surface_fkey FOREIGN KEY (fk_id_surface) REFERENCES desimper.surfaces_projet(id) ON DELETE CASCADE;
+
+
+-- bassins_apport_externes bassins_apport_externes_fk_revetements_fkey
+ALTER TABLE ONLY desimper.bassins_apport_externes
+    ADD CONSTRAINT bassins_apport_externes_fk_revetements_fkey FOREIGN KEY (fk_revetements) REFERENCES desimper.nomenclature_revetements(code);
 
 
 -- bassins_apport bassins_apport_fk_id_surface_fkey

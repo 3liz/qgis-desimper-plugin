@@ -543,6 +543,133 @@ def test_dupliquer_variante(initialized_database: psycopg.Connection):
         cursor.execute("SELECT desimper.dupliquer_variante(-1, 'Copie', 'test')")
 
 
+def coef_concentration(cursor: psycopg.Cursor, id_stockage: int) -> list[Any]:
+    """Return the concentration coefficient of the results of a storage surface
+    (empty list without result)."""
+    return [resultat[3] for resultat in resultats_pluie(cursor, id_stockage)]
+
+
+def test_bassins_apport_externes(initialized_database: psycopg.Connection):
+    """Add the active surface of the "bassins d'apport externes" to the rain method."""
+    cursor = initialized_database.cursor()
+    ids = creer_variante_avec_stockage(cursor)
+    hauteur_sans_externe = RESULTAT_ATTENDU[1]
+
+    # External "bassin d'apport" in asphalt ("EN", runoff coefficient 1), drawn from x = 90 to 115:
+    # it straddles the edge of the project (square 0 0 - 100 100).
+    # The trigger cuts off the part inside the project: 15 m x 10 m = 150 m² are left (from x = 100),
+    # and surface_m is computed on the cut geometry.
+    cursor.execute(
+        """
+        INSERT INTO desimper.bassins_apport_externes (fk_id_surface, fk_revetements, geom)
+        VALUES (%s, 'EN', ST_Multi(ST_MakeEnvelope(90, 0, 115, 10, 2154)))
+        RETURNING id, surface_m, ST_Equals(geom, ST_MakeEnvelope(100, 0, 115, 10, 2154))
+        """,
+        (ids["stockage"],),
+    )
+    id_externe, surface_externe, decoupe_par_projet = fetch_one(cursor)
+    assert surface_externe == Decimal("150.00")
+    assert decoupe_par_projet is True
+
+    # An external "bassin d'apport" entirely inside the project is refused
+    with pytest.raises(psycopg.errors.RaiseException, match="entièrement à l'intérieur de son projet"):
+        cursor.execute(
+            """
+            INSERT INTO desimper.bassins_apport_externes (fk_id_surface, fk_revetements, geom)
+            VALUES (%s, 'EN', ST_Multi(ST_MakeEnvelope(50, 50, 60, 60, 2154)))
+            """,
+            (ids["stockage"],),
+        )
+
+    # A second external "bassin d'apport" drawn from x = 110 to 125 overlaps the first one (x = 100 to 115):
+    # the overlapping part is cut off, 10 m x 10 m = 100 m² are left (from x = 115).
+    # The first one is not modified.
+    cursor.execute(
+        """
+        INSERT INTO desimper.bassins_apport_externes (fk_id_surface, fk_revetements, geom)
+        VALUES (%s, 'EN', ST_Multi(ST_MakeEnvelope(110, 0, 125, 10, 2154)))
+        RETURNING id, surface_m, ST_Equals(geom, ST_MakeEnvelope(115, 0, 125, 10, 2154))
+        """,
+        (ids["stockage"],),
+    )
+    id_second, surface_second, decoupe_par_voisin = fetch_one(cursor)
+    assert surface_second == Decimal("100.00")
+    assert decoupe_par_voisin is True
+    cursor.execute("SELECT surface_m FROM desimper.bassins_apport_externes WHERE id = %s", (id_externe,))
+    assert fetch_one(cursor) == (Decimal("150.00"),)
+
+    # An external "bassin d'apport" entirely covered by the others is refused
+    message_recouvert = "entièrement sous d'autres bassins d'apport externes"
+    with pytest.raises(psycopg.errors.RaiseException, match=message_recouvert):
+        cursor.execute(
+            """
+            INSERT INTO desimper.bassins_apport_externes (fk_id_surface, fk_revetements, geom)
+            VALUES (%s, 'EN', ST_Multi(ST_MakeEnvelope(105, 0, 120, 10, 2154)))
+            """,
+            (ids["stockage"],),
+        )
+
+    # Remove the second one, to check the results with the first one only below
+    cursor.execute("DELETE FROM desimper.bassins_apport_externes WHERE id = %s", (id_second,))
+
+    # Recomputed by the trigger: A = 300 (bassin d'apport) + 150 x 1 (external) + 150 (storage) = 600 m²,
+    # Cc = 600 / 150 = 4, and more water to store than without the external "bassin d'apport"
+    assert coef_concentration(cursor, ids["stockage"]) == [Decimal("4.00")]
+    assert resultats_pluie(cursor, ids["stockage"])[0][1] > hauteur_sans_externe
+
+    # Change of coating, to green spaces ("EV", runoff coefficient 0.2):
+    # A = 300 + 150 x 0.2 + 150 = 480 m², Cc = 480 / 150 = 3.2
+    cursor.execute(
+        "UPDATE desimper.bassins_apport_externes SET fk_revetements = 'EV' WHERE id = %s",
+        (id_externe,),
+    )
+    assert coef_concentration(cursor, ids["stockage"]) == [Decimal("3.20")]
+
+    # The duplication of the variant copies the external "bassin d'apport", attached to the copy
+    # of the storage surface, with the same coating: same results as the source
+    cursor.execute(
+        "SELECT desimper.dupliquer_variante(%s, %s, %s)",
+        (ids["variante"], "Copie", "test"),
+    )
+    (id_copie,) = fetch_one(cursor)
+    cursor.execute(
+        """
+        SELECT bae.fk_id_surface, bae.fk_revetements, bae.surface_m
+        FROM desimper.bassins_apport_externes AS bae
+        JOIN desimper.surfaces_projet AS stockage ON stockage.id = bae.fk_id_surface
+        WHERE stockage.fk_id_variante = %s
+        """,
+        (id_copie,),
+    )
+    externes_copies = cursor.fetchall()
+    assert len(externes_copies) == 1
+    id_stockage_copie, revetement_copie, surface_copie = externes_copies[0]
+    assert id_stockage_copie != ids["stockage"]
+    assert (revetement_copie, surface_copie) == ("EV", Decimal("150.00"))
+    assert coef_concentration(cursor, id_stockage_copie) == [Decimal("3.20")]
+
+    # Without its "bassin d'apport", the storage surface is still computed with its external one:
+    # A = 150 x 0.2 + 150 = 180 m², Cc = 180 / 150 = 1.2
+    cursor.execute("DELETE FROM desimper.bassins_apport WHERE id = %s", (ids["bassin"],))
+    assert coef_concentration(cursor, ids["stockage"]) == [Decimal("1.20")]
+
+    # Without any "bassin d'apport" left: no result
+    cursor.execute("DELETE FROM desimper.bassins_apport_externes WHERE id = %s", (id_externe,))
+    assert resultats_pluie(cursor, ids["stockage"]) == []
+    cursor.execute("SELECT desimper.compute_storage_height(%s)", (ids["stockage"],))
+    (retour,) = fetch_one(cursor)
+    assert retour["status"] == "error"
+    assert "pas de bassin d'apport" in retour["message"]
+
+    # Deleting a storage surface deletes its external "bassins d'apport" (ON DELETE CASCADE)
+    cursor.execute("DELETE FROM desimper.surfaces_projet WHERE id = %s", (id_stockage_copie,))
+    cursor.execute(
+        "SELECT count(*) FROM desimper.bassins_apport_externes WHERE fk_id_surface = %s",
+        (id_stockage_copie,),
+    )
+    assert fetch_one(cursor) == (0,)
+
+
 def test_permeabilite_variante(initialized_database: psycopg.Connection):
     """Deduce the permeability of a variant from the choice of the user."""
     cursor = initialized_database.cursor()

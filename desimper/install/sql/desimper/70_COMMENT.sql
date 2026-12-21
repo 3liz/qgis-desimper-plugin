@@ -26,6 +26,7 @@ Pour les surfaces et les bassins d''apport, applique aussi les règles de topolo
 - la partie de la géométrie en dehors du projet est découpée (erreur si la géométrie est entièrement en dehors) ;
 - la partie de la géométrie qui recouvre d''autres objets du même type dans la même variante est découpée ; ces objets voisins ne sont pas modifiés (erreur s''il ne reste rien) ;
 - un bassin d''apport est aussi découpé par les surfaces de stockage de sa variante (est_stockage, ou sa propre surface de stockage), déjà comptées dans la surface active par compute_storage_height().
+Pour les bassins d''apport externes, la partie de la géométrie à l''intérieur du projet est découpée (erreur si la géométrie est entièrement à l''intérieur) : elle est déjà comptée par les bassins d''apport. La partie qui recouvre d''autres bassins d''apport externes de la même variante est aussi découpée (erreur s''il ne reste rien).
 La géométrie découpée est réaccrochée sur la grille de 5 cm et surface_m est recalculée.
 Ces règles ne sont appliquées que si la géométrie ou l''objet parent (variante, surface de stockage) a changé.';
 
@@ -49,7 +50,7 @@ Les anciens points de pente de la surface sont supprimés. Aucun point n''est cr
 
 -- FUNCTION compute_storage_height(id_surface_stockage integer)
 COMMENT ON FUNCTION desimper.compute_storage_height(id_surface_stockage integer) IS 'Calcule par la méthode des pluies, pour chaque période de retour du secteur hydrologique du projet, la hauteur maximale à stocker (mm) sur une surface de stockage, et la durée de pluie (min) pour l''atteindre, et les enregistre dans la table resultats_pluie_surface_stockage.
-La surface active est la somme des surfaces actives de tous ses bassins d''apport (surface x coefficient de ruissellement), plus la surface de stockage elle-même avec un coefficient de 1.';
+La surface active est la somme des surfaces actives de tous ses bassins d''apport (surface x coefficient de ruissellement) et de ses bassins d''apport externes (surface x coefficient de ruissellement de leur revêtement), plus la surface de stockage elle-même avec un coefficient de 1.';
 
 
 -- FUNCTION creer_bassin_versant_corrige(id_projet integer)
@@ -63,7 +64,7 @@ COMMENT ON FUNCTION desimper.detecter_vigilance() IS 'Fonction trigger qui recal
 
 
 -- FUNCTION dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text)
-COMMENT ON FUNCTION desimper.dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text) IS 'Duplique une variante dans le même projet, avec ses surfaces et ses bassins d''apport.
+COMMENT ON FUNCTION desimper.dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text) IS 'Duplique une variante dans le même projet, avec ses surfaces, ses bassins d''apport et ses bassins d''apport externes.
 Les surfaces actives et les résultats de la méthode des pluies ne sont pas copiés : ils sont recalculés par les triggers.
 Le libellé de la nouvelle variante est obligatoire.
 Renvoie l''identifiant de la nouvelle variante.';
@@ -150,7 +151,7 @@ Ne fait rien si la géométrie du projet n''a pas changé.';
 
 
 -- FUNCTION trg_after_refresh_bassins_apport()
-COMMENT ON FUNCTION desimper.trg_after_refresh_bassins_apport() IS 'Fonction trigger qui recalcule les surfaces actives des bassins d''apport et les hauteurs à stocker des surfaces de stockage concernés par la modification d''un bassin d''apport, d''une surface, de la perméabilité d''une variante ou du secteur hydrologique d''un projet';
+COMMENT ON FUNCTION desimper.trg_after_refresh_bassins_apport() IS 'Fonction trigger qui recalcule les surfaces actives des bassins d''apport et les hauteurs à stocker des surfaces de stockage concernés par la modification d''un bassin d''apport, d''un bassin d''apport externe, d''une surface, de la perméabilité d''une variante ou du secteur hydrologique d''un projet';
 
 
 -- bassins_apport
@@ -179,6 +180,42 @@ COMMENT ON COLUMN desimper.bassins_apport.modifie_le IS 'Date de modification du
 
 -- bassins_apport.login
 COMMENT ON COLUMN desimper.bassins_apport.login IS 'Utilisateur ayant créé le bassin d''apport';
+
+
+-- bassins_apport_externes
+COMMENT ON TABLE desimper.bassins_apport_externes IS 'Table stockant les bassins d''apport externes des surfaces de stockage : zones hors du projet (ou non dessinées en surfaces) dont les eaux ruissellent vers une surface de stockage. Leur surface active (surface x coefficient de ruissellement de leur revêtement) s''ajoute à celle des bassins d''apport dans la méthode des pluies.';
+
+
+-- bassins_apport_externes.id
+COMMENT ON COLUMN desimper.bassins_apport_externes.id IS 'Identifiant unique du bassin d''apport externe';
+
+
+-- bassins_apport_externes.fk_id_surface
+COMMENT ON COLUMN desimper.bassins_apport_externes.fk_id_surface IS 'Surface de stockage recevant les eaux du bassin d''apport externe';
+
+
+-- bassins_apport_externes.fk_revetements
+COMMENT ON COLUMN desimper.bassins_apport_externes.fk_revetements IS 'Revêtement du bassin d''apport externe, dont le coefficient de ruissellement donne sa surface active';
+
+
+-- bassins_apport_externes.geom
+COMMENT ON COLUMN desimper.bassins_apport_externes.geom IS 'Géométrie du bassin d''apport externe';
+
+
+-- bassins_apport_externes.surface_m
+COMMENT ON COLUMN desimper.bassins_apport_externes.surface_m IS 'Surface du bassin d''apport externe (m²), calculée à partir de la géométrie';
+
+
+-- bassins_apport_externes.cree_le
+COMMENT ON COLUMN desimper.bassins_apport_externes.cree_le IS 'Date de création du bassin d''apport externe';
+
+
+-- bassins_apport_externes.modifie_le
+COMMENT ON COLUMN desimper.bassins_apport_externes.modifie_le IS 'Date de modification du bassin d''apport externe';
+
+
+-- bassins_apport_externes.login
+COMMENT ON COLUMN desimper.bassins_apport_externes.login IS 'Utilisateur ayant créé le bassin d''apport externe';
 
 
 -- bassins_versants

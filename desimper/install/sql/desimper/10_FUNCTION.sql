@@ -135,11 +135,11 @@ BEGIN
         END IF;
     END IF;
 
-    -- TOPOLOGY (surfaces and "bassins d'apport" only)
+    -- TOPOLOGY (surfaces, "bassins d'apport" and "bassins d'apport externes" only)
     -- Done last, on the geometry already snapped on the 5 cm grid.
     -- The fields specific to each table are read in separate blocks:
     -- PL/pgSQL fails on a field that does not exist in the table, even in a condition that is false.
-    IF TG_TABLE_NAME NOT IN ('surfaces_projet', 'bassins_apport') THEN
+    IF TG_TABLE_NAME NOT IN ('surfaces_projet', 'bassins_apport', 'bassins_apport_externes') THEN
         RETURN NEW;
     END IF;
 
@@ -157,8 +157,14 @@ BEGIN
 
         id_variante_objet = NEW.fk_id_variante;
     ELSE
-        libelle_objet = 'Le bassin d''apport';
-        libelle_voisins = 'd''autres bassins d''apport ou des surfaces de stockage';
+        -- "bassins_apport" and "bassins_apport_externes": both are attached to a storage surface
+        IF TG_TABLE_NAME = 'bassins_apport' THEN
+            libelle_objet = 'Le bassin d''apport';
+            libelle_voisins = 'd''autres bassins d''apport ou des surfaces de stockage';
+        ELSE
+            libelle_objet = 'Le bassin d''apport externe';
+            libelle_voisins = 'd''autres bassins d''apport externes';
+        END IF;
 
         -- Nothing to check if neither the geometry nor the storage surface has changed
         IF TG_OP = 'UPDATE'
@@ -168,7 +174,7 @@ BEGIN
             RETURN NEW;
         END IF;
 
-        -- The variant of a "bassin d'apport" is the one of its storage surface
+        -- The variant of a "bassin d'apport" (external or not) is the one of its storage surface
         SELECT s.fk_id_variante INTO id_variante_objet
         FROM desimper.surfaces_projet AS s
         WHERE s.id = NEW.fk_id_surface;
@@ -186,16 +192,29 @@ BEGIN
         RETURN NEW;
     END IF;
 
-    -- Rule 1: cut off the part outside the project.
-    -- Only the polygons are kept: an object touching the project only by its edge gives a line.
-    geom_decoupee = ST_Multi(ST_CollectionExtract(ST_Intersection(NEW.geom, geom_projet), 3));
+    IF TG_TABLE_NAME = 'bassins_apport_externes' THEN
+        -- Rule 5: the opposite of rule 1, cut off the part inside the project.
+        -- Inside the project, the runoff is already counted by the surfaces covered by the
+        -- "bassins d'apport" (surfaces_actives): an external one covering it would count it twice.
+        -- Only the polygons are kept: an object touching the project only by its edge gives a line.
+        geom_decoupee = ST_Multi(ST_CollectionExtract(ST_Difference(NEW.geom, geom_projet), 3));
 
-    IF ST_IsEmpty(geom_decoupee) THEN
-        RAISE EXCEPTION '% est entièrement en dehors de son projet (projet n°%).',
-            libelle_objet, id_projet_objet;
+        IF ST_IsEmpty(geom_decoupee) THEN
+            RAISE EXCEPTION '% est entièrement à l''intérieur de son projet (projet n°%).',
+                libelle_objet, id_projet_objet;
+        END IF;
+    ELSE
+        -- Rule 1: cut off the part outside the project.
+        -- Only the polygons are kept: an object touching the project only by its edge gives a line.
+        geom_decoupee = ST_Multi(ST_CollectionExtract(ST_Intersection(NEW.geom, geom_projet), 3));
+
+        IF ST_IsEmpty(geom_decoupee) THEN
+            RAISE EXCEPTION '% est entièrement en dehors de son projet (projet n°%).',
+                libelle_objet, id_projet_objet;
+        END IF;
     END IF;
 
-    -- Rules 2 and 3: cut off the part covering other objects of the same type and variant.
+    -- Rules 2, 3 and 6: cut off the part covering other objects of the same type and variant.
     -- The neighbours are not modified: only the edited object is cut.
     -- ST_Intersects uses the spatial index; a neighbour only touching by an edge is merged too,
     -- but removing it changes nothing.
@@ -206,7 +225,7 @@ BEGIN
         WHERE s.fk_id_variante = id_variante_objet
         AND s.id IS DISTINCT FROM NEW.id
         AND ST_Intersects(s.geom, geom_decoupee);
-    ELSE
+    ELSIF TG_TABLE_NAME = 'bassins_apport' THEN
         -- Rules 3 and 4: other "bassins d'apport" and storage surfaces of the same variant
         SELECT ST_Union(voisins.geom) INTO geom_voisins
         FROM (
@@ -231,6 +250,16 @@ BEGIN
             AND (s.est_stockage OR s.id = NEW.fk_id_surface)
             AND ST_Intersects(s.geom, geom_decoupee)
         ) AS voisins;
+    ELSE
+        -- Rule 6: other "bassins d'apport externes" of the same variant, whatever their storage
+        -- surface: the runoff of an area covered by two of them would be counted twice.
+        -- The variant (and not the storage surface) is used, like for the "bassins d'apport" (rule 3).
+        SELECT ST_Union(bae.geom) INTO geom_voisins
+        FROM desimper.bassins_apport_externes AS bae
+        JOIN desimper.surfaces_projet AS s ON s.id = bae.fk_id_surface
+        WHERE s.fk_id_variante = id_variante_objet
+        AND bae.id IS DISTINCT FROM NEW.id
+        AND ST_Intersects(bae.geom, geom_decoupee);
     END IF;
 
     -- geom_voisins is NULL when no neighbour intersects the object
@@ -258,7 +287,7 @@ BEGIN
         NEW.geom = geom_decoupee;
 
         -- The surface has been computed above on the geometry before cutting
-        IF TG_TABLE_NAME = 'surfaces_projet' THEN
+        IF TG_TABLE_NAME IN ('surfaces_projet', 'bassins_apport_externes') THEN
             NEW.surface_m = ST_Area(NEW.geom);
         END IF;
     END IF;
@@ -275,6 +304,7 @@ Pour les surfaces et les bassins d''apport, applique aussi les règles de topolo
 - la partie de la géométrie en dehors du projet est découpée (erreur si la géométrie est entièrement en dehors) ;
 - la partie de la géométrie qui recouvre d''autres objets du même type dans la même variante est découpée ; ces objets voisins ne sont pas modifiés (erreur s''il ne reste rien) ;
 - un bassin d''apport est aussi découpé par les surfaces de stockage de sa variante (est_stockage, ou sa propre surface de stockage), déjà comptées dans la surface active par compute_storage_height().
+Pour les bassins d''apport externes, la partie de la géométrie à l''intérieur du projet est découpée (erreur si la géométrie est entièrement à l''intérieur) : elle est déjà comptée par les bassins d''apport. La partie qui recouvre d''autres bassins d''apport externes de la même variante est aussi découpée (erreur s''il ne reste rien).
 La géométrie découpée est réaccrochée sur la grille de 5 cm et surface_m est recalculée.
 Ces règles ne sont appliquées que si la géométrie ou l''objet parent (variante, surface de stockage) a changé.';
 
@@ -536,8 +566,12 @@ BEGIN
     DELETE FROM desimper.resultats_pluie_surface_stockage AS r
     WHERE r.fk_id_surface_stockage = id_surface_stockage;
 
+    -- A storage surface may only receive water from outside the project:
+    -- one "bassin d'apport" or one "bassin d'apport externe" is enough
     IF NOT EXISTS (
         SELECT 1 FROM desimper.bassins_apport AS ba WHERE ba.fk_id_surface = id_surface_stockage
+    ) AND NOT EXISTS (
+        SELECT 1 FROM desimper.bassins_apport_externes AS bae WHERE bae.fk_id_surface = id_surface_stockage
     ) THEN
         RETURN json_build_object(
             'status', 'error',
@@ -563,17 +597,42 @@ BEGIN
         );
     END IF;
 
-    -- Active surface A = sum of (surface x runoff coefficient) of the active surfaces
-    -- of all the "bassins_apport" of the storage surface, plus the storage surface itself (added below)
+    -- Active surface A = sum of (surface x runoff coefficient):
+    -- - of the active surfaces of all the "bassins_apport" of the storage surface
+    --   (the surfaces of the project they cover, see fill_surfaces_actives()),
+    -- - of the "bassins_apport_externes" of the storage surface (each one with its own coating),
+    -- plus the storage surface itself (added below).
+    -- The two sums are computed separately: joined in a single query, each row of one side
+    -- would be repeated for each row of the other one, and counted several times.
+    WITH bassins_internes AS (
+        SELECT
+            SUM(sa.surface_m * nr.coef_ruissellement) AS surface_active,
+            COUNT(*) FILTER (WHERE nr.coef_ruissellement IS NULL) AS nb_sans_coef
+        FROM desimper.surfaces_actives AS sa
+        JOIN desimper.bassins_apport AS ba ON ba.id = sa.fk_id_bassin_apport
+        JOIN desimper.surfaces_projet AS sp ON sp.id = sa.fk_id_surface
+        JOIN desimper.nomenclature_revetements AS nr ON nr.code = sp.fk_revetements
+        WHERE ba.fk_id_surface = id_surface_stockage
+    ),
+    bassins_externes AS (
+        SELECT
+            SUM(bae.surface_m * nr.coef_ruissellement) AS surface_active,
+            COUNT(*) FILTER (WHERE nr.coef_ruissellement IS NULL) AS nb_sans_coef
+        FROM desimper.bassins_apport_externes AS bae
+        JOIN desimper.nomenclature_revetements AS nr ON nr.code = bae.fk_revetements
+        WHERE bae.fk_id_surface = id_surface_stockage
+    )
     SELECT
-        SUM(sa.surface_m * nr.coef_ruissellement),
-        COUNT(*) FILTER (WHERE nr.coef_ruissellement IS NULL)
+        -- SUM is NULL without any row: keep NULL only when both sides are empty (checked below),
+        -- otherwise an empty side counts for 0
+        CASE
+            WHEN bi.surface_active IS NULL AND be.surface_active IS NULL THEN NULL
+            ELSE COALESCE(bi.surface_active, 0) + COALESCE(be.surface_active, 0)
+        END,
+        bi.nb_sans_coef + be.nb_sans_coef
     INTO surface_active, nb_surfaces_sans_coef
-    FROM desimper.surfaces_actives AS sa
-    JOIN desimper.bassins_apport AS ba ON ba.id = sa.fk_id_bassin_apport
-    JOIN desimper.surfaces_projet AS sp ON sp.id = sa.fk_id_surface
-    JOIN desimper.nomenclature_revetements AS nr ON nr.code = sp.fk_revetements
-    WHERE ba.fk_id_surface = id_surface_stockage;
+    FROM bassins_internes AS bi
+    CROSS JOIN bassins_externes AS be;
 
     IF nb_surfaces_sans_coef > 0 THEN
         RETURN json_build_object(
@@ -677,7 +736,7 @@ $$;
 
 -- FUNCTION compute_storage_height(id_surface_stockage integer)
 COMMENT ON FUNCTION desimper.compute_storage_height(id_surface_stockage integer) IS 'Calcule par la méthode des pluies, pour chaque période de retour du secteur hydrologique du projet, la hauteur maximale à stocker (mm) sur une surface de stockage, et la durée de pluie (min) pour l''atteindre, et les enregistre dans la table resultats_pluie_surface_stockage.
-La surface active est la somme des surfaces actives de tous ses bassins d''apport (surface x coefficient de ruissellement), plus la surface de stockage elle-même avec un coefficient de 1.';
+La surface active est la somme des surfaces actives de tous ses bassins d''apport (surface x coefficient de ruissellement) et de ses bassins d''apport externes (surface x coefficient de ruissellement de leur revêtement), plus la surface de stockage elle-même avec un coefficient de 1.';
 
 
 -- creer_bassin_versant_corrige(integer)
@@ -835,13 +894,27 @@ BEGIN
     WHERE stockage.fk_id_variante = id_variante
     ORDER BY ba.id;
 
+    -- 4. Copy the "bassins d'apport externes" the same way, with their coating.
+    -- surface_m is computed again from the geometry by aa_before_insert_or_update(),
+    -- and the trigger of bassins_apport_externes computes the results of the rain method again.
+    INSERT INTO desimper.bassins_apport_externes (fk_id_surface, fk_revetements, geom, login)
+    SELECT
+        (correspondance_surfaces ->> bae.fk_id_surface::text)::integer,
+        bae.fk_revetements,
+        bae.geom,
+        login_utilisateur
+    FROM desimper.bassins_apport_externes AS bae
+    JOIN desimper.surfaces_projet AS stockage ON stockage.id = bae.fk_id_surface
+    WHERE stockage.fk_id_variante = id_variante
+    ORDER BY bae.id;
+
     RETURN id_nouvelle_variante;
 END;
 $$;
 
 
 -- FUNCTION dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text)
-COMMENT ON FUNCTION desimper.dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text) IS 'Duplique une variante dans le même projet, avec ses surfaces et ses bassins d''apport.
+COMMENT ON FUNCTION desimper.dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text) IS 'Duplique une variante dans le même projet, avec ses surfaces, ses bassins d''apport et ses bassins d''apport externes.
 Les surfaces actives et les résultats de la méthode des pluies ne sont pas copiés : ils sont recalculés par les triggers.
 Le libellé de la nouvelle variante est obligatoire.
 Renvoie l''identifiant de la nouvelle variante.';
@@ -2030,6 +2103,27 @@ BEGIN
             stockages = ARRAY[OLD.fk_id_surface];
         END IF;
 
+    ELSIF TG_TABLE_NAME = 'bassins_apport_externes' THEN
+        -- No active surface to fill: an external "bassin d'apport" carries its own coating,
+        -- only the height to store of its storage surface must be recomputed.
+        -- Do nothing if neither the geometry, the storage surface nor the coating has changed
+        IF TG_OP = 'UPDATE'
+            AND ST_Equals(NEW.geom, OLD.geom)
+            AND NEW.fk_id_surface = OLD.fk_id_surface
+            AND NEW.fk_revetements = OLD.fk_revetements
+        THEN
+            RETURN NULL;
+        END IF;
+
+        IF TG_OP IN ('INSERT', 'UPDATE') THEN
+            stockages = stockages || NEW.fk_id_surface;
+        END IF;
+        IF TG_OP IN ('UPDATE', 'DELETE') THEN
+            -- The previous storage surface loses this external "bassin d'apport"
+            -- (when it is deleted itself, compute_storage_height() only returns an error)
+            stockages = stockages || OLD.fk_id_surface;
+        END IF;
+
     ELSIF TG_TABLE_NAME = 'surfaces_projet' THEN
         -- Do nothing if neither the geometry, the variant nor the pavement has changed
         IF TG_OP = 'UPDATE'
@@ -2054,6 +2148,10 @@ BEGIN
                 SELECT ba.fk_id_surface
                 FROM desimper.bassins_apport AS ba
                 WHERE ba.fk_id_surface = NEW.id
+                UNION
+                SELECT bae.fk_id_surface
+                FROM desimper.bassins_apport_externes AS bae
+                WHERE bae.fk_id_surface = NEW.id
             );
         END IF;
 
@@ -2069,20 +2167,30 @@ BEGIN
         END IF;
 
     ELSIF TG_TABLE_NAME = 'variantes' THEN
-        -- Storage surfaces of the variant
+        -- Storage surfaces of the variant (with "bassins_apport" or external ones)
         stockages = ARRAY(
             SELECT ba.fk_id_surface
             FROM desimper.bassins_apport AS ba
             JOIN desimper.surfaces_projet AS stockage ON stockage.id = ba.fk_id_surface
             WHERE stockage.fk_id_variante = NEW.id
+            UNION
+            SELECT bae.fk_id_surface
+            FROM desimper.bassins_apport_externes AS bae
+            JOIN desimper.surfaces_projet AS stockage ON stockage.id = bae.fk_id_surface
+            WHERE stockage.fk_id_variante = NEW.id
         );
 
     ELSIF TG_TABLE_NAME = 'projets' THEN
-        -- Storage surfaces of the project
+        -- Storage surfaces of the project (with "bassins_apport" or external ones)
         stockages = ARRAY(
             SELECT ba.fk_id_surface
             FROM desimper.bassins_apport AS ba
             JOIN desimper.surfaces_projet AS stockage ON stockage.id = ba.fk_id_surface
+            WHERE stockage.fk_id_projet = NEW.id
+            UNION
+            SELECT bae.fk_id_surface
+            FROM desimper.bassins_apport_externes AS bae
+            JOIN desimper.surfaces_projet AS stockage ON stockage.id = bae.fk_id_surface
             WHERE stockage.fk_id_projet = NEW.id
         );
     END IF;
@@ -2112,7 +2220,7 @@ $$;
 
 
 -- FUNCTION trg_after_refresh_bassins_apport()
-COMMENT ON FUNCTION desimper.trg_after_refresh_bassins_apport() IS 'Fonction trigger qui recalcule les surfaces actives des bassins d''apport et les hauteurs à stocker des surfaces de stockage concernés par la modification d''un bassin d''apport, d''une surface, de la perméabilité d''une variante ou du secteur hydrologique d''un projet';
+COMMENT ON FUNCTION desimper.trg_after_refresh_bassins_apport() IS 'Fonction trigger qui recalcule les surfaces actives des bassins d''apport et les hauteurs à stocker des surfaces de stockage concernés par la modification d''un bassin d''apport, d''un bassin d''apport externe, d''une surface, de la perméabilité d''une variante ou du secteur hydrologique d''un projet';
 
 
 --

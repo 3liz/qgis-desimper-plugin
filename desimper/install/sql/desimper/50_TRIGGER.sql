@@ -31,6 +31,10 @@ CREATE TRIGGER detecter_vigilance AFTER INSERT OR UPDATE ON desimper.surfaces_pr
 CREATE TRIGGER refresh_bassins_apport AFTER INSERT OR DELETE OR UPDATE ON desimper.bassins_apport FOR EACH ROW EXECUTE PROCEDURE desimper.trg_after_refresh_bassins_apport();
 
 
+-- bassins_apport_externes refresh_bassins_apport
+CREATE TRIGGER refresh_bassins_apport AFTER INSERT OR DELETE OR UPDATE ON desimper.bassins_apport_externes FOR EACH ROW EXECUTE PROCEDURE desimper.trg_after_refresh_bassins_apport();
+
+
 -- projets refresh_bassins_apport
 CREATE TRIGGER refresh_bassins_apport AFTER UPDATE ON desimper.projets FOR EACH ROW WHEN ((old.fk_id_secteur_hydrologique IS DISTINCT FROM new.fk_id_secteur_hydrologique)) EXECUTE FUNCTION desimper.trg_after_refresh_bassins_apport();
 
@@ -49,6 +53,10 @@ CREATE TRIGGER set_variantes_etat_initial BEFORE INSERT OR UPDATE OF etat_initia
 
 -- bassins_apport trg_aa_before_insert_or_update
 CREATE TRIGGER trg_aa_before_insert_or_update BEFORE INSERT OR UPDATE ON desimper.bassins_apport FOR EACH ROW EXECUTE PROCEDURE desimper.aa_before_insert_or_update();
+
+
+-- bassins_apport_externes trg_aa_before_insert_or_update
+CREATE TRIGGER trg_aa_before_insert_or_update BEFORE INSERT OR UPDATE ON desimper.bassins_apport_externes FOR EACH ROW EXECUTE PROCEDURE desimper.aa_before_insert_or_update();
 
 
 -- bassins_versants trg_aa_before_insert_or_update

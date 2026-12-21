@@ -70,6 +70,7 @@ TABLES_FOR_CURRENT_VERSION = sorted(
         "nomenclature_vigilance",
         "vigilance",
         "raster_mnt",
+        "bassins_apport_externes",
     ]
 )
 
