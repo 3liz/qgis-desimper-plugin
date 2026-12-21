@@ -670,6 +670,46 @@ def test_bassins_apport_externes(initialized_database: psycopg.Connection):
     assert fetch_one(cursor) == (0,)
 
 
+def test_variante_etat_initial(initialized_database: psycopg.Connection):
+    """The initial-state variant of a project is always called "État initial"."""
+    cursor = initialized_database.cursor()
+    ids = creer_variante_avec_stockage(cursor)
+
+    def libelle_et_etat_initial(id_variante: int) -> tuple:
+        """Label and initial-state flag of a variant."""
+        cursor.execute(
+            "SELECT libelle, etat_initial FROM desimper.variantes WHERE id = %s",
+            (id_variante,),
+        )
+        return fetch_one(cursor)
+
+    def renommer(id_variante: int, libelle: str):
+        """Try to rename a variant."""
+        cursor.execute(
+            "UPDATE desimper.variantes SET libelle = %s WHERE id = %s",
+            (libelle, id_variante),
+        )
+
+    # The first variant of the project is its initial state: the label it was created with is replaced
+    assert libelle_et_etat_initial(ids["variante"]) == ("État initial", True)
+
+    # It cannot be renamed
+    renommer(ids["variante"], "Autre nom")
+    assert libelle_et_etat_initial(ids["variante"]) == ("État initial", True)
+
+    # Another variant of the project keeps the label given by the user, and can be renamed
+    cursor.execute("""
+        INSERT INTO desimper.variantes (fk_id_projet, libelle, etat_initial, hypothese_permeabilite)
+        VALUES (1, 'Variante 2', true, 'HM')
+        RETURNING id
+    """)
+    (id_variante_2,) = fetch_one(cursor)
+    assert libelle_et_etat_initial(id_variante_2) == ("Variante 2", False)
+
+    renommer(id_variante_2, "Variante 2 bis")
+    assert libelle_et_etat_initial(id_variante_2) == ("Variante 2 bis", False)
+
+
 def test_permeabilite_variante(initialized_database: psycopg.Connection):
     """Deduce the permeability of a variant from the choice of the user."""
     cursor = initialized_database.cursor()

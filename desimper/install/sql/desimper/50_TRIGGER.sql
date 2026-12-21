@@ -48,7 +48,7 @@ CREATE TRIGGER refresh_bassins_apport AFTER UPDATE ON desimper.variantes FOR EAC
 
 
 -- variantes set_variantes_etat_initial
-CREATE TRIGGER set_variantes_etat_initial BEFORE INSERT OR UPDATE OF etat_initial, fk_id_projet ON desimper.variantes FOR EACH ROW EXECUTE PROCEDURE desimper.set_variantes_etat_initial();
+CREATE TRIGGER set_variantes_etat_initial BEFORE INSERT OR UPDATE OF etat_initial, fk_id_projet, libelle ON desimper.variantes FOR EACH ROW EXECUTE PROCEDURE desimper.set_variantes_etat_initial();
 
 
 -- bassins_apport trg_aa_before_insert_or_update

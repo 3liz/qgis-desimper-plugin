@@ -140,7 +140,8 @@ Le point précédent de la surface est supprimé.';
 
 -- FUNCTION set_variantes_etat_initial()
 COMMENT ON FUNCTION desimper.set_variantes_etat_initial() IS 'Fonction trigger calculant le champ etat_initial des variantes : vrai si le projet n''a pas encore de variante représentant son état initial, faux sinon.
-La valeur envoyée par le client est ignorée. Elle n''est plus modifiée après la création, sauf si la variante change de projet.';
+La valeur envoyée par le client est ignorée. Elle n''est plus modifiée après la création, sauf si la variante change de projet.
+Le libellé de la variante représentant l''état initial est forcé à "État initial".';
 
 
 -- FUNCTION trg_after_projet_insert_or_update()

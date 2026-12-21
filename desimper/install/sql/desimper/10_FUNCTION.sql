@@ -2006,21 +2006,25 @@ CREATE FUNCTION desimper.set_variantes_etat_initial() RETURNS trigger
     AS $$
 BEGIN
 
-    -- The value is set at creation and cannot be changed afterwards,
-    -- unless the variant is moved to another project
     IF TG_OP = 'UPDATE' AND NEW.fk_id_projet = OLD.fk_id_projet THEN
+        -- The value is set at creation and cannot be changed afterwards,
+        -- unless the variant is moved to another project
         NEW.etat_initial = OLD.etat_initial;
-        RETURN NEW;
+    ELSE
+        -- The variant is the initial state if its project does not have one yet
+        NEW.etat_initial = NOT EXISTS (
+            SELECT 1
+            FROM desimper.variantes AS v
+            WHERE v.fk_id_projet = NEW.fk_id_projet
+            AND v.etat_initial
+            AND v.id IS DISTINCT FROM NEW.id
+        );
     END IF;
 
-    -- The variant is the initial state if its project does not have one yet
-    NEW.etat_initial = NOT EXISTS (
-        SELECT 1
-        FROM desimper.variantes AS v
-        WHERE v.fk_id_projet = NEW.fk_id_projet
-        AND v.etat_initial
-        AND v.id IS DISTINCT FROM NEW.id
-    );
+    -- The initial-state variant always has the same label, whatever the client sent
+    IF NEW.etat_initial THEN
+        NEW.libelle = 'État initial';
+    END IF;
 
     RETURN NEW;
 END;
@@ -2029,7 +2033,8 @@ $$;
 
 -- FUNCTION set_variantes_etat_initial()
 COMMENT ON FUNCTION desimper.set_variantes_etat_initial() IS 'Fonction trigger calculant le champ etat_initial des variantes : vrai si le projet n''a pas encore de variante représentant son état initial, faux sinon.
-La valeur envoyée par le client est ignorée. Elle n''est plus modifiée après la création, sauf si la variante change de projet.';
+La valeur envoyée par le client est ignorée. Elle n''est plus modifiée après la création, sauf si la variante change de projet.
+Le libellé de la variante représentant l''état initial est forcé à "État initial".';
 
 
 -- trg_after_projet_insert_or_update()
