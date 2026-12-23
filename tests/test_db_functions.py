@@ -1007,3 +1007,255 @@ def test_vigilance_coef_concentration(initialized_database: psycopg.Connection):
     cursor.execute("DELETE FROM desimper.bassins_apport WHERE id = %s", (ids["bassin"],))
     assert resultats_pluie(cursor, ids["stockage"]) == []
     assert points_vigilance(cursor, ids["stockage"]) == []
+
+
+def point_bv_ouvrage(cursor: psycopg.Cursor, id_surface: int) -> list[tuple[Any, ...]]:
+    """Return (valeur, point inside the surface, variant) of the BV_OUVRAGE points of a surface.
+
+    Only this type is read: moving the storage surface or adding a "bassin d'apport externe"
+    may also change the other points (concentration coefficient), tested elsewhere.
+    """
+    return [point[1:] for point in points_vigilance(cursor, id_surface) if point[0] == "BV_OUVRAGE"]
+
+
+def valeur_bv_ouvrage(cursor: psycopg.Cursor, id_surface: int, variante: int) -> float:
+    """Check that the storage surface has a single BV_OUVRAGE point, inside it and in its variant,
+    and return its value (share of the "bassins d'apport" not draining into it, in %).
+
+    The value is only approximate: the real watershed and the D8 cells may include a column
+    of pixels touched by the edges of the polygons (see check_bassin_automatique()).
+    """
+    points = point_bv_ouvrage(cursor, id_surface)
+    assert len(points) == 1
+    valeur, dans_ouvrage, variante_point = points[0]
+    assert dans_ouvrage is True
+    assert variante_point == variante
+    return float(valeur)
+
+
+def nb_bassins_apport_automatiques(cursor: psycopg.Cursor, id_surface: int) -> int:
+    """Return the number of automatic "bassins d'apport" recorded for a surface (0 or 1)."""
+    cursor.execute(
+        "SELECT count(*) FROM desimper.bassins_apport_automatique WHERE fk_id_surface = %s",
+        (id_surface,),
+    )
+    (nombre,) = fetch_one(cursor)
+    return nombre
+
+
+def check_bassin_apport_automatique(
+    cursor: psycopg.Cursor,
+    id_surface: int,
+    variante: int,
+    xmax: int,
+    ymin: int = 0,
+    ymax: int = 10,
+):
+    """Check that the storage surface (xmin ymin, xmax ymax) has a single automatic
+    "bassin d'apport", in its variant, and that it is its real watershed.
+
+    With the synthetic D8, everything flows to the east: the real watershed is the band of the
+    rows of the storage surface, from the west edge of the D8 data (-150) to the storage surface,
+    included. The cells on the south and east edges may be included by ST_Clip, as the storage
+    surface is aligned on the grid (see check_bassin_automatique()).
+    """
+    cursor.execute(
+        """
+        SELECT
+            fk_id_variante,
+            ST_Covers(geom, ST_MakeEnvelope(-150, %(ymin)s, %(xmax)s, %(ymax)s, 2154)),
+            ST_Covers(ST_MakeEnvelope(-150, %(ymin)s - 1, %(xmax)s + 1, %(ymax)s, 2154), geom),
+            surface_m = round(ST_Area(geom)::numeric, 2)
+        FROM desimper.bassins_apport_automatique
+        WHERE fk_id_surface = %(surface)s
+        """,
+        {"surface": id_surface, "xmax": xmax, "ymin": ymin, "ymax": ymax},
+    )
+    assert cursor.fetchall() == [(variante, True, True, True)]
+
+
+def test_vigilance_bv_ouvrage(initialized_database: psycopg.Connection):
+    """Compute the vigilance point of a storage surface whose "bassins d'apport" do not follow
+    the current topography (D8 flow directions), with the default method 'bassin_versant'
+    (real watershed of the storage surface) used by the triggers."""
+    cursor = initialized_database.cursor()
+    # Storage surface 0 0 - 15 10, "bassin d'apport" 15 0 - 45 10, east of it
+    ids = creer_variante_avec_stockage(cursor)
+    # Variant expected in the vigilance points of the surfaces
+    variante = ids["variante"]
+
+    # No D8 flow directions: no point, and no error
+    assert point_bv_ouvrage(cursor, ids["stockage"]) == []
+    cursor.execute("SELECT desimper.calculer_vigilance_bv_ouvrage(%s)", (ids["stockage"],))
+    (retour,) = fetch_one(cursor)
+    assert retour["status"] == "success"
+    assert retour["message"] == "Pas de directions d'écoulement D8"
+    # ... and no automatic "bassin d'apport"
+    assert nb_bassins_apport_automatiques(cursor, ids["stockage"]) == 0
+
+    # Synthetic D8: everything flows to the east. The "bassin d'apport", east of the storage
+    # surface, flows away from it: the water of the whole "bassin d'apport" leaves it
+    load_hydro_data(cursor)
+    cursor.execute(
+        """
+        SELECT DISTINCT e.cible
+        FROM desimper.hydro_echanges_surfaces(
+            ARRAY['ouvrage', 'bassin'],
+            ARRAY[ST_MakeEnvelope(0, 0, 15, 10, 2154), ST_MakeEnvelope(15, 0, 45, 10, 2154)]
+        ) AS e
+        WHERE e.source = 'bassin'
+        """
+    )
+    assert cursor.fetchall() == [("extérieur",)]
+
+    # Default method: the real watershed of the storage surface is the band west of it,
+    # the "bassin d'apport" east of it is (almost) entirely outside
+    cursor.execute("SELECT desimper.calculer_vigilance_bv_ouvrage(%s)", (ids["stockage"],))
+    (retour,) = fetch_one(cursor)
+    assert retour["methode"] == "bassin_versant"
+    assert retour["vigilance"] is True
+    assert valeur_bv_ouvrage(cursor, ids["stockage"], variante) == pytest.approx(100, abs=5)
+    # The real watershed is recorded as the automatic "bassin d'apport" of the storage surface
+    check_bassin_apport_automatique(cursor, ids["stockage"], variante, xmax=15)
+
+    # Method 'echanges' (hydro_echanges_surfaces()): same conclusion on this case
+    cursor.execute("SELECT desimper.calculer_vigilance_bv_ouvrage(%s, 'echanges')", (ids["stockage"],))
+    (retour,) = fetch_one(cursor)
+    assert retour["methode"] == "echanges"
+    assert retour["vigilance"] is True
+    assert valeur_bv_ouvrage(cursor, ids["stockage"], variante) == pytest.approx(100, abs=5)
+
+    # Unknown method: error, and the current point is kept
+    cursor.execute("SELECT desimper.calculer_vigilance_bv_ouvrage(%s, 'autre')", (ids["stockage"],))
+    (retour,) = fetch_one(cursor)
+    assert retour["status"] == "error"
+    assert len(point_bv_ouvrage(cursor, ids["stockage"])) == 1
+    check_bassin_apport_automatique(cursor, ids["stockage"], variante, xmax=15)
+
+    # Storage surface moved east of the "bassin d'apport" (trigger on surfaces_projet):
+    # all its water reaches the storage surface, the point is removed
+    cursor.execute(
+        """
+        UPDATE desimper.surfaces_projet
+        SET geom = ST_Multi(ST_MakeEnvelope(45, 0, 60, 10, 2154))
+        WHERE id = %s
+        """,
+        (ids["stockage"],),
+    )
+    assert point_bv_ouvrage(cursor, ids["stockage"]) == []
+    # Its automatic "bassin d'apport" is recomputed with it
+    check_bassin_apport_automatique(cursor, ids["stockage"], variante, xmax=60)
+
+    # "Bassin d'apport externe" of the same area east of the project (0 0 - 100 100),
+    # flowing away from the storage surface (trigger on bassins_apport_externes):
+    # about half of the "bassins d'apport" leaves it, above the 20 % threshold
+    cursor.execute(
+        """
+        INSERT INTO desimper.bassins_apport_externes (fk_id_surface, fk_revetements, geom, surface_m)
+        VALUES (%s, 'EN', ST_Multi(ST_MakeEnvelope(100, 0, 130, 10, 2154)), 0)
+        RETURNING id
+        """,
+        (ids["stockage"],),
+    )
+    (id_bassin_externe,) = fetch_one(cursor)
+    assert valeur_bv_ouvrage(cursor, ids["stockage"], variante) == pytest.approx(50, abs=5)
+
+    # The triggers on the "bassins d'apport" reuse the recorded automatic "bassin d'apport"
+    # rather than recomputing it. To prove it, it is replaced by a marker covering the
+    # external "bassin d'apport": with this marker, the external one drains into the storage
+    # surface, whereas it flows away from it in the real watershed.
+    cursor.execute(
+        """
+        UPDATE desimper.bassins_apport_automatique
+        SET geom = ST_Multi(ST_MakeEnvelope(-150, 0, 130, 10, 2154))
+        WHERE fk_id_surface = %s
+        """,
+        (ids["stockage"],),
+    )
+
+    # Without the internal "bassin d'apport" (trigger on bassins_apport): only the external one
+    # remains, inside the marker, so no point, and the marker is kept
+    cursor.execute("DELETE FROM desimper.bassins_apport WHERE id = %s", (ids["bassin"],))
+    assert point_bv_ouvrage(cursor, ids["stockage"]) == []
+    cursor.execute(
+        """
+        SELECT ST_Equals(geom, ST_MakeEnvelope(-150, 0, 130, 10, 2154))
+        FROM desimper.bassins_apport_automatique
+        WHERE fk_id_surface = %s
+        """,
+        (ids["stockage"],),
+    )
+    assert fetch_one(cursor) == (True,)
+
+    # A call with the default parameters recomputes the real watershed: the external
+    # "bassin d'apport" flows away from the storage surface
+    cursor.execute("SELECT desimper.calculer_vigilance_bv_ouvrage(%s)", (ids["stockage"],))
+    check_bassin_apport_automatique(cursor, ids["stockage"], variante, xmax=60)
+    assert valeur_bv_ouvrage(cursor, ids["stockage"], variante) == pytest.approx(100, abs=5)
+
+    # Without any "bassin d'apport": no point, but the automatic "bassin d'apport" is kept,
+    # as a guide to draw new ones
+    cursor.execute("DELETE FROM desimper.bassins_apport_externes WHERE id = %s", (id_bassin_externe,))
+    assert point_bv_ouvrage(cursor, ids["stockage"]) == []
+    check_bassin_apport_automatique(cursor, ids["stockage"], variante, xmax=60)
+
+    # The asphalt surface is not a storage surface: no point
+    cursor.execute("SELECT desimper.calculer_vigilance_bv_ouvrage(%s)", (ids["enrobe"],))
+    (retour,) = fetch_one(cursor)
+    assert retour["message"] == "La surface n'est pas une surface de stockage"
+    assert point_bv_ouvrage(cursor, ids["enrobe"]) == []
+    assert nb_bassins_apport_automatiques(cursor, ids["enrobe"]) == 0
+
+    # Unknown surface
+    cursor.execute("SELECT desimper.calculer_vigilance_bv_ouvrage(-1)")
+    (retour,) = fetch_one(cursor)
+    assert retour["status"] == "error"
+
+    # The storage surface is not a storage surface anymore (trigger on surfaces_projet):
+    # its automatic "bassin d'apport" is removed
+    cursor.execute(
+        "UPDATE desimper.surfaces_projet SET est_stockage = false WHERE id = %s",
+        (ids["stockage"],),
+    )
+    assert nb_bassins_apport_automatiques(cursor, ids["stockage"]) == 0
+
+
+def test_bassin_apport_automatique(initialized_database: psycopg.Connection):
+    """Record the automatic "bassin d'apport" (real watershed) of the storage surfaces,
+    even without drawn "bassins d'apport", and remove it with its storage surface."""
+    cursor = initialized_database.cursor()
+    # Storage surface 0 0 - 15 10, created before the D8 flow directions are loaded
+    ids = creer_variante_avec_stockage(cursor)
+    variante = ids["variante"]
+    load_hydro_data(cursor)
+    assert nb_bassins_apport_automatiques(cursor, ids["stockage"]) == 0
+
+    # A trigger on the "bassins d'apport" reuses the recorded automatic "bassin d'apport":
+    # as there is none yet (D8 loaded after the storage surface), it is computed
+    cursor.execute(
+        """
+        INSERT INTO desimper.bassins_apport_externes (fk_id_surface, fk_revetements, geom, surface_m)
+        VALUES (%s, 'EN', ST_Multi(ST_MakeEnvelope(100, 0, 130, 10, 2154)), 0)
+        """,
+        (ids["stockage"],),
+    )
+    check_bassin_apport_automatique(cursor, ids["stockage"], variante, xmax=15)
+
+    # New storage surface without any "bassin d'apport" (trigger on surfaces_projet):
+    # its automatic "bassin d'apport" is computed at once, as a guide to draw them
+    cursor.execute(
+        """
+        INSERT INTO desimper.surfaces_projet
+            (fk_id_projet, fk_id_variante, surface_m, geom, fk_usages_surface, fk_revetements, est_stockage)
+        VALUES
+            (1, %s, 0, ST_Multi(ST_MakeEnvelope(60, 20, 75, 30, 2154)), 'PLA', 'EV', true)
+        RETURNING id
+        """,
+        (variante,),
+    )
+    (id_nouveau_stockage,) = fetch_one(cursor)
+    check_bassin_apport_automatique(cursor, id_nouveau_stockage, variante, xmax=75, ymin=20, ymax=30)
+
+    # Deleting the storage surface deletes its automatic "bassin d'apport" (ON DELETE CASCADE)
+    cursor.execute("DELETE FROM desimper.surfaces_projet WHERE id = %s", (id_nouveau_stockage,))
+    assert nb_bassins_apport_automatiques(cursor, id_nouveau_stockage) == 0

@@ -71,6 +71,7 @@ TABLES_FOR_CURRENT_VERSION = sorted(
         "vigilance",
         "raster_mnt",
         "bassins_apport_externes",
+        "bassins_apport_automatique",
     ]
 )
 

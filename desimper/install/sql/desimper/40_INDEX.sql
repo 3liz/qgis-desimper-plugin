@@ -21,6 +21,14 @@ SET row_security = off;
 
 SET default_tablespace = '';
 
+-- bassins_apport_automatique_fk_id_variante_idx
+CREATE INDEX bassins_apport_automatique_fk_id_variante_idx ON desimper.bassins_apport_automatique USING btree (fk_id_variante);
+
+
+-- bassins_apport_automatique_geom_idx
+CREATE INDEX bassins_apport_automatique_geom_idx ON desimper.bassins_apport_automatique USING gist (geom);
+
+
 -- bassins_apport_externes_fk_id_surface_idx
 CREATE INDEX bassins_apport_externes_fk_id_surface_idx ON desimper.bassins_apport_externes USING btree (fk_id_surface);
 

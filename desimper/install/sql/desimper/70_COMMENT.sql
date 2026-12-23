@@ -31,6 +31,11 @@ La géométrie découpée est réaccrochée sur la grille de 5 cm et surface_m e
 Ces règles ne sont appliquées que si la géométrie ou l''objet parent (variante, surface de stockage) a changé.';
 
 
+-- FUNCTION calculer_bassin_apport_automatique(id_surface integer)
+COMMENT ON FUNCTION desimper.calculer_bassin_apport_automatique(id_surface integer) IS 'Calcule (ou recalcule) le bassin d''apport automatique d''une surface de stockage : son bassin versant réel, surface de stockage incluse (desimper.hydro_bassin_polygone(), non simplifié). L''enregistre dans bassins_apport_automatique et le renvoie ; renvoie NULL et supprime l''ancien bassin s''il n''est pas calculable.
+Ne vérifie ni que la surface est une surface de stockage, ni que les directions D8 sont chargées : c''est le rôle de l''appelant, desimper.calculer_vigilance_bv_ouvrage().';
+
+
 -- FUNCTION calculer_bassin_versant(id_projet integer)
 COMMENT ON FUNCTION desimper.calculer_bassin_versant(id_projet integer) IS 'Calcule (ou recalcule) le bassin versant automatique d''un projet avec desimper.hydro_bassin_polygone() et l''enregistre dans bassins_versants avec corrige = false.
 Le bassin versant corrigé par l''utilisateur n''est pas modifié.
@@ -41,6 +46,15 @@ Renvoie le bassin versant en GeoJSON (FeatureCollection).';
 COMMENT ON FUNCTION desimper.calculer_ecoulements(id_projet integer, pas_fleches double precision, espacement_lignes double precision, marge_lignes double precision) IS 'Calcule (ou recalcule) les flèches et les lignes d''écoulement d''un projet avec desimper.hydro_fleches_ecoulement() et desimper.hydro_lignes_ecoulement(), et les enregistre dans fleches_ecoulement et lignes_ecoulement.
 Paramètres : taille des mailles des flèches (m), espacement des départs des lignes (m), prolongement des lignes au-delà du projet (m).
 Renvoie le nombre de flèches et de lignes enregistrées.';
+
+
+-- FUNCTION calculer_vigilance_bv_ouvrage(id_surface integer, methode text, recalculer_bassin boolean)
+COMMENT ON FUNCTION desimper.calculer_vigilance_bv_ouvrage(id_surface integer, methode text, recalculer_bassin boolean) IS 'Recalcule le point de vigilance BV_OUVRAGE d''une surface de stockage : calcule la part (en %) de ses bassins d''apport (internes et externes, surface de stockage exclue) dont l''eau ne s''écoule pas vers elle d''après les directions D8 de la topographie actuelle. Un point est créé si cette part dépasse 20 %.
+Enregistre aussi, quelle que soit la méthode et même sans bassin d''apport dessiné, le bassin d''apport automatique de la surface (son bassin versant réel, desimper.calculer_bassin_apport_automatique()). Avec recalculer_bassin = false (triggers des bassins d''apport), le bassin automatique déjà enregistré est réutilisé, car il ne dépend que de la géométrie de la surface ; il est calculé s''il n''y en a pas encore.
+Deux méthodes, au choix du paramètre methode :
+- bassin_versant (par défaut, utilisée par les triggers) : part des bassins d''apport hors du bassin versant réel de la surface de stockage (son bassin d''apport automatique), surface de stockage retirée des deux côtés ;
+- echanges : part des bassins d''apport dont l''eau sort vers l''extérieur au premier pas hors d''eux (desimper.hydro_echanges_surfaces()). L''eau qui sort puis revient dans les bassins d''apport y est comptée comme ne s''écoulant pas vers la surface de stockage.
+L''ancien point de la surface est supprimé. Aucun point n''est créé si la surface n''est pas une surface de stockage, si elle n''a pas de bassin d''apport ou s''il n''y a pas de directions D8 ; dans le premier et le dernier cas, le bassin d''apport automatique est aussi supprimé. Une méthode inconnue renvoie une erreur sans toucher au point ni au bassin automatique.';
 
 
 -- FUNCTION calculer_vigilance_pente(id_surface integer)
@@ -60,7 +74,7 @@ Renvoie l''identifiant du bassin versant corrigé.';
 
 
 -- FUNCTION detecter_vigilance()
-COMMENT ON FUNCTION desimper.detecter_vigilance() IS 'Fonction trigger qui recalcule les points de vigilance d''une surface de stockage : la pente quand la géométrie de la surface ou son caractère de stockage change (desimper.calculer_vigilance_pente()), le coefficient de concentration quand les résultats de la méthode des pluies changent (desimper.lire_coef_concentration()).';
+COMMENT ON FUNCTION desimper.detecter_vigilance() IS 'Fonction trigger qui recalcule les points de vigilance d''une surface de stockage : la pente et les bassins versants quand la géométrie de la surface ou son caractère de stockage change (desimper.calculer_vigilance_pente(), desimper.calculer_vigilance_bv_ouvrage(), qui recalcule aussi son bassin d''apport automatique), les bassins versants quand ses bassins d''apport (internes ou externes) changent (desimper.calculer_vigilance_bv_ouvrage(), en réutilisant le bassin d''apport automatique enregistré), le coefficient de concentration quand les résultats de la méthode des pluies changent (desimper.lire_coef_concentration()).';
 
 
 -- FUNCTION dupliquer_variante(id_variante integer, nouveau_libelle text, login_utilisateur text)
@@ -92,6 +106,12 @@ COMMENT ON FUNCTION desimper.hydro_bassin_versant(p_points geometry, p_rayon dou
 
 -- FUNCTION hydro_bassins_par_point(p_points geometry, p_rayon double precision)
 COMMENT ON FUNCTION desimper.hydro_bassins_par_point(p_points geometry, p_rayon double precision) IS 'Un bassin versant par point d''un multipoint.';
+
+
+-- FUNCTION hydro_echanges_surfaces(p_ids text[], p_geoms geometry[])
+COMMENT ON FUNCTION desimper.hydro_echanges_surfaces(p_ids text[], p_geoms geometry[]) IS 'Échanges d''eau entre des surfaces, d''après les directions D8 (raster_d8) : pour chaque surface source, les surfaces cibles vers lesquelles son eau s''écoule (''extérieur'' si elle sort de toutes les surfaces), avec un passage par groupe de cellules de sortie contiguës (numérotés par surface drainée décroissante), la surface drainée par ce passage (m²), son nombre de cellules de sortie et leurs points.
+Une cellule commune à plusieurs surfaces n''est gardée que dans la première de la liste.
+Utilisée seulement par la méthode echanges de desimper.calculer_vigilance_bv_ouvrage().';
 
 
 -- FUNCTION hydro_elements_amont(p_departs bigint[], p_ouvrir boolean)
@@ -181,6 +201,42 @@ COMMENT ON COLUMN desimper.bassins_apport.modifie_le IS 'Date de modification du
 
 -- bassins_apport.login
 COMMENT ON COLUMN desimper.bassins_apport.login IS 'Utilisateur ayant créé le bassin d''apport';
+
+
+-- bassins_apport_automatique
+COMMENT ON TABLE desimper.bassins_apport_automatique IS 'Table stockant le bassin d''apport automatique de chaque surface de stockage : son bassin versant réel (surface de stockage incluse), calculé d''après les directions D8 de la topographie actuelle par desimper.calculer_bassin_apport_automatique(). Il sert de repère pour dessiner les bassins d''apport et au calcul du point de vigilance BV_OUVRAGE. Rempli automatiquement par des triggers : ne pas modifier à la main.';
+
+
+-- bassins_apport_automatique.id
+COMMENT ON COLUMN desimper.bassins_apport_automatique.id IS 'Identifiant unique du bassin d''apport automatique';
+
+
+-- bassins_apport_automatique.fk_id_surface
+COMMENT ON COLUMN desimper.bassins_apport_automatique.fk_id_surface IS 'Surface de stockage dont c''est le bassin versant réel (un seul bassin par surface)';
+
+
+-- bassins_apport_automatique.fk_id_variante
+COMMENT ON COLUMN desimper.bassins_apport_automatique.fk_id_variante IS 'Variante de la surface de stockage, copiée pour filtrer les bassins par variante dans Lizmap';
+
+
+-- bassins_apport_automatique.geom
+COMMENT ON COLUMN desimper.bassins_apport_automatique.geom IS 'Géométrie du bassin d''apport automatique, surface de stockage incluse';
+
+
+-- bassins_apport_automatique.surface_m
+COMMENT ON COLUMN desimper.bassins_apport_automatique.surface_m IS 'Surface du bassin d''apport automatique (m²), surface de stockage incluse';
+
+
+-- bassins_apport_automatique.cree_le
+COMMENT ON COLUMN desimper.bassins_apport_automatique.cree_le IS 'Date de création du bassin d''apport automatique';
+
+
+-- bassins_apport_automatique.modifie_le
+COMMENT ON COLUMN desimper.bassins_apport_automatique.modifie_le IS 'Date du dernier calcul du bassin d''apport automatique';
+
+
+-- bassins_apport_automatique.login
+COMMENT ON COLUMN desimper.bassins_apport_automatique.login IS 'Utilisateur de la surface de stockage, copié depuis celle-ci';
 
 
 -- bassins_apport_externes
@@ -980,7 +1036,7 @@ COMMENT ON COLUMN desimper.variantes.permeabilite_utilisateur IS 'Perméabilité
 
 
 -- vigilance
-COMMENT ON TABLE desimper.vigilance IS 'Points de vigilance des surfaces de stockage, calculés automatiquement par des triggers (pente sous la surface, coefficient de concentration)';
+COMMENT ON TABLE desimper.vigilance IS 'Points de vigilance des surfaces de stockage, calculés automatiquement par des triggers (pente sous la surface, coefficient de concentration, bassins versants incohérents avec la topographie actuelle)';
 
 
 -- vigilance.id

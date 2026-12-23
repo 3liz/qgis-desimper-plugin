@@ -21,6 +21,16 @@ SET row_security = off;
 
 SET default_tablespace = '';
 
+-- bassins_apport_automatique bassins_apport_automatique_fk_id_surface_key
+ALTER TABLE ONLY desimper.bassins_apport_automatique
+    ADD CONSTRAINT bassins_apport_automatique_fk_id_surface_key UNIQUE (fk_id_surface);
+
+
+-- bassins_apport_automatique bassins_apport_automatique_pkey
+ALTER TABLE ONLY desimper.bassins_apport_automatique
+    ADD CONSTRAINT bassins_apport_automatique_pkey PRIMARY KEY (id);
+
+
 -- bassins_apport_externes bassins_apport_externes_pkey
 ALTER TABLE ONLY desimper.bassins_apport_externes
     ADD CONSTRAINT bassins_apport_externes_pkey PRIMARY KEY (id);
@@ -269,6 +279,16 @@ ALTER TABLE ONLY desimper.variantes
 -- vigilance vigilance_pkey
 ALTER TABLE ONLY desimper.vigilance
     ADD CONSTRAINT vigilance_pkey PRIMARY KEY (id);
+
+
+-- bassins_apport_automatique bassins_apport_automatique_fk_id_surface_fkey
+ALTER TABLE ONLY desimper.bassins_apport_automatique
+    ADD CONSTRAINT bassins_apport_automatique_fk_id_surface_fkey FOREIGN KEY (fk_id_surface) REFERENCES desimper.surfaces_projet(id) ON DELETE CASCADE;
+
+
+-- bassins_apport_automatique bassins_apport_automatique_fk_id_variante_fkey
+ALTER TABLE ONLY desimper.bassins_apport_automatique
+    ADD CONSTRAINT bassins_apport_automatique_fk_id_variante_fkey FOREIGN KEY (fk_id_variante) REFERENCES desimper.variantes(id) ON DELETE CASCADE;
 
 
 -- bassins_apport_externes bassins_apport_externes_fk_id_surface_fkey
